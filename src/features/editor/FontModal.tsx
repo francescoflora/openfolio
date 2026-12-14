@@ -120,6 +120,14 @@ const NOVEL_ELEMENTS_DEF: ElementDef[] = [
     bold: true,
   },
   {
+    id: 'subtitle',
+    label: 'Sottotitolo',
+    sample: 'Il viaggio comincia',
+    defaultFontLabel: 'EB Garamond',
+    defaultFontFamily: "'EB Garamond', 'Lora', Cambria, 'Times New Roman', serif",
+    italic: true,
+  },
+  {
     id: 'paragraph',
     label: 'Paragrafo',
     sample: 'La pioggia autunnale batteva sui vetri della biblioteca con un ritmo sommesso.',
@@ -169,8 +177,8 @@ export function FontModal({
   const elements = mode === 'screenplay' ? SCREENPLAY_ELEMENTS_DEF : NOVEL_ELEMENTS_DEF
   const novelLabels: Record<string, string> =
     lang === 'en'
-      ? { heading: 'Chapter / Title', paragraph: 'Paragraph', blockquote: 'Quote' }
-      : { heading: 'Capitolo / Titolo', paragraph: 'Paragrafo', blockquote: 'Citazione' }
+      ? { heading: 'Chapter / Title', subtitle: 'Subtitle', paragraph: 'Paragraph', blockquote: 'Quote' }
+      : { heading: 'Capitolo / Titolo', subtitle: 'Sottotitolo', paragraph: 'Paragrafo', blockquote: 'Citazione' }
 
   const handleSelectFont = (elementId: string, fontValue: string) => {
     const next = { ...elementFonts }

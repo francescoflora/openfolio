@@ -27,13 +27,15 @@ describe('FontModal & Element Fonts', () => {
     const { project, scenes } = newProject('novel', 'Test Novel', {
       elementFonts: {
         heading: "'Cinzel', serif",
-        paragraph: "'Lora', serif",
+        subtitle: "'Lora', serif",
+        paragraph: "'Inter', sans-serif",
       },
     })
 
     const html = compileHtml(project, scenes, false)
     expect(html).toContain(".novel h1, .novel h2, .novel h3 { font-family: 'Cinzel', serif !important; }")
-    expect(html).toContain(".novel p { font-family: 'Lora', serif !important; }")
+    expect(html).toContain(".novel .novel-subtitle { font-family: 'Lora', serif !important; }")
+    expect(html).toContain(".novel p:not(.novel-subtitle) { font-family: 'Inter', sans-serif !important; }")
   })
 
   it('injects screenplay element font overrides into compileHtml output', () => {

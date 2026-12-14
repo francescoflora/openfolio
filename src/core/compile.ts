@@ -50,7 +50,10 @@ export function compileMarkdown(project: Project, scenes: Record<string, SceneDo
     if (project.mode === 'screenplay') {
       out.push(u.doc.content.map((n) => textOf(n)).join('\n\n') + '\n')
     } else {
-      for (const n of u.doc.content) out.push(mdBlock(n))
+      for (const n of u.doc.content) {
+        if (n.type === 'subtitle' && !textOf(n, ' ').trim()) continue
+        out.push(mdBlock(n))
+      }
       out.push('')
     }
   }
@@ -75,6 +78,7 @@ function mdInline(node: JSONContent): string {
 
 function mdBlock(node: JSONContent): string {
   if (node.type === 'heading') return `${'#'.repeat(Number(node.attrs?.level ?? 1))} ${mdInline(node)}`
+  if (node.type === 'subtitle') return `*${mdInline(node)}*`
   if (node.type === 'blockquote') return `> ${(node.content ?? []).map(mdInline).join(' ')}`
   return mdInline(node)
 }
@@ -111,9 +115,14 @@ function proseSceneHtml(doc: SceneDoc): string {
   return doc.content
     .map((n) => {
       if (n.type === 'heading') return `<h${n.attrs?.level ?? 2}>${inlineHtml(n)}</h${n.attrs?.level ?? 2}>`
+      if (n.type === 'subtitle') {
+        const text = inlineHtml(n)
+        return textOf(n, ' ').trim() ? `<p class="novel-subtitle">${text}</p>` : ''
+      }
       if (n.type === 'blockquote') return `<blockquote>${(n.content ?? []).map(inlineHtml).join('')}</blockquote>`
       return `<p>${inlineHtml(n) || '&nbsp;'}</p>`
     })
+    .filter(Boolean)
     .join('\n')
 }
 
@@ -176,12 +185,14 @@ h1.book-title { font-family: 'Inter', sans-serif; text-align: center; margin: 3i
 .title-page h1 { font-size: 24pt; margin: 0 0 .5in; }
 .title-page .contact { margin-top: 2.5in; font-size: 11pt; white-space: pre-line; }
 .novel section, .novel h1, .novel h2, .novel h3 { break-inside: auto; }
-.novel h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: 0.2em; font-size: 16pt; margin: 2in 0 1.5in; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
+.novel h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: 0.2em; font-size: 16pt; line-height: 1.2; margin: 2in 0 .2in; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
+.novel h1 + p:not(.novel-subtitle) { margin-top: 1.5in; }
+.novel .novel-subtitle { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; font-style: italic; font-size: 12pt; line-height: 1.4; letter-spacing: 0.04em; text-indent: 0; margin: 0 0 1in; break-after: avoid; overflow-wrap: break-word; word-break: break-word; }
 .novel h2, .novel h3 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; font-weight: bold; margin: 1.5em 0 .5em; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
-.novel p { font-family: 'Courier Prime', 'Courier New', monospace; text-indent: 1.75em; margin: 0; overflow-wrap: break-word; word-break: break-word; }
-.novel.no-indent p { text-indent: 0; margin-bottom: 0.85em; }
+.novel p:not(.novel-subtitle) { font-family: 'Courier Prime', 'Courier New', monospace; text-indent: 1.75em; margin: 0; overflow-wrap: break-word; word-break: break-word; }
+.novel.no-indent p:not(.novel-subtitle) { text-indent: 0; margin-bottom: 0.85em; }
 .novel { font-size: 12pt; line-height: 2; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
-.novel.justify p { text-align: justify; }
+.novel.justify p:not(.novel-subtitle) { text-align: justify; }
 .novel blockquote { font-family: 'Courier Prime', 'Courier New', monospace; font-style: italic; margin: 1em 2em; overflow-wrap: break-word; word-break: break-word; }
 .part-page { page: part-page; break-before: page; break-after: page; text-align: center; padding-top: 3in; overflow-wrap: break-word; word-break: break-word; }
 .part-page h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: 0.2em; font-size: 20pt; }
@@ -233,7 +244,8 @@ export function compileHtml(project: Project, scenes: Record<string, SceneDoc>, 
     .filter(([, font]) => Boolean(font))
     .map(([el, font]) => {
       if (el === 'heading') return `.novel h1, .novel h2, .novel h3 { font-family: ${font} !important; }`
-      if (el === 'paragraph') return `.novel p { font-family: ${font} !important; }`
+      if (el === 'subtitle') return `.novel .novel-subtitle { font-family: ${font} !important; }`
+      if (el === 'paragraph') return `.novel p:not(.novel-subtitle) { font-family: ${font} !important; }`
       if (el === 'blockquote') return `.novel blockquote { font-family: ${font} !important; }`
       return `.script-page .el-${el} { font-family: ${font} !important; }`
     })

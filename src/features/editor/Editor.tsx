@@ -18,6 +18,7 @@ import {
   AlignJustify,
   CheckCheck,
   Heading1,
+  Heading2,
   Highlighter,
   History,
   Indent,
@@ -83,7 +84,11 @@ function buildPlugins(mode: ProjectMode, schema: Schema, getChecker: () => Spell
     plugins.push(
       placeholderPlugin(() => {
         const t = uiText(currentLang())
-        return { heading: t.novelHeadingPlaceholder, paragraph: t.novelParagraphPlaceholder }
+        return {
+          heading: t.novelHeadingPlaceholder,
+          subtitle: t.novelSubtitlePlaceholder,
+          paragraph: t.novelParagraphPlaceholder,
+        }
       }),
     )
   }
@@ -185,15 +190,15 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
     view.focus()
   }
 
-  const changeNovelBlock = (name: 'heading' | 'paragraph') => {
+  const changeNovelBlock = (name: 'heading' | 'subtitle' | 'paragraph') => {
     const view = viewRef.current
     if (!view) return
     if (name === 'heading') {
       const heading = schema.nodes.heading
       if (heading) setBlockType(heading, { level: 1 })(view.state, view.dispatch)
     } else {
-      const paragraph = schema.nodes.paragraph
-      if (paragraph) setBlockType(paragraph)(view.state, view.dispatch)
+      const block = schema.nodes[name]
+      if (block) setBlockType(block)(view.state, view.dispatch)
     }
     view.focus()
   }
@@ -448,6 +453,19 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
               >
                 <Heading1 className="h-3.5 w-3.5" />
                 <span>{t.chapterBtn}</span>
+              </button>
+              <button
+                className={cn(
+                  'flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium transition cursor-pointer',
+                  currentElement === 'subtitle'
+                    ? 'bg-accent text-accent-ink shadow-xs'
+                    : 'text-ink-soft hover:bg-surface hover:text-ink',
+                )}
+                onClick={() => changeNovelBlock('subtitle')}
+                title={t.subtitleBtnTitle}
+              >
+                <Heading2 className="h-3.5 w-3.5" />
+                <span>{t.subtitleBtn}</span>
               </button>
               <button
                 className={cn(

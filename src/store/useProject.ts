@@ -53,6 +53,9 @@ export function defaultScene(mode: ProjectMode, lang: Language = 'it'): SceneDoc
           content: [{ type: 'text', text: lang === 'en' ? 'CHAPTER 1' : 'CAPITOLO 1' }],
         },
         {
+          type: 'subtitle',
+        },
+        {
           type: 'paragraph',
         },
       ],
@@ -564,6 +567,9 @@ export const useProject = create<State>((set, get) => ({
               type: 'heading',
               attrs: { level: 1 },
               content: [{ type: 'text', text: `${lang === 'en' ? 'CHAPTER' : 'CAPITOLO'} ${chapterNum}` }],
+            },
+            {
+              type: 'subtitle',
             },
             {
               type: 'paragraph',

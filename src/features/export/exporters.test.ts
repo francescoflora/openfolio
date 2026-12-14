@@ -145,6 +145,35 @@ describe('buildDocxDocument', () => {
     expect(docXml).toContain('w:start="1"')
   })
 
+  it('exports a novel subtitle as centered italics and omits empty subtitles', async () => {
+    const docx = await import('docx')
+    const jszip = await import('jszip')
+    const JSZip = (jszip as any).default || jszip
+    const novelProject: Project = {
+      ...baseProject,
+      mode: 'novel',
+      binder: [{ id: 'sc1', title: 'Capitolo 1', kind: 'scene', metadata: {} }],
+    }
+    const novelScenes: Record<string, SceneDoc> = {
+      sc1: {
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },
+          { type: 'subtitle', content: [{ type: 'text', text: 'Sotto il cielo' }] },
+          { type: 'subtitle' },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Il testo comincia.' }] },
+        ],
+      },
+    }
+    const doc = await buildDocxDocument(novelProject, novelScenes)
+    const buf = await docx.Packer.toBuffer(doc)
+    const zip = await JSZip.loadAsync(buf)
+    const docXml = await zip.file('word/document.xml')?.async('text')
+    expect(docXml).toContain('Sotto il cielo')
+    expect(docXml).toContain('Il testo comincia.')
+    expect(docXml).toContain('<w:i/>')
+  })
+
   it('omits footer in DOCX export when pageNumbers is false', async () => {
     const docx = await import('docx')
     const jszip = await import('jszip')

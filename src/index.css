@@ -195,13 +195,41 @@ select:disabled {
   text-transform: uppercase;
   font-size: 1.4rem;
   font-weight: 700;
+  line-height: 1.2;
   letter-spacing: 0.22em;
   padding-top: 3.5rem; /* Quota di respiro superiore ("sinkage" tipografico) */
-  margin-bottom: 3.75rem; /* Quota editoriale prima del primo paragrafo (~4 righe vuote) */
+  margin-bottom: 0.25rem;
   text-indent: 0 !important;
   color: var(--ink);
   font-variant-numeric: lining-nums tabular-nums;
   font-feature-settings: 'lnum' 1;
+}
+
+.novel-page h1 + p:not(.novel-subtitle) {
+  margin-top: 3.75rem;
+}
+
+.novel-page .novel-subtitle {
+  font-family: var(--font-el-subtitle, 'HeadingLiningFigures', 'EB Garamond', 'Lora', Cambria, 'Times New Roman', 'Palatino Linotype', Georgia, serif);
+  font-size: 1.05rem;
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: none;
+  text-indent: 0 !important;
+  margin: 0 0 2.5rem;
+  color: var(--ink-soft);
+  font-variant-numeric: lining-nums;
+  font-feature-settings: 'lnum' 1;
+}
+
+.novel-page .novel-subtitle.is-empty::before {
+  float: none;
+  display: block;
+  width: 100%;
+  text-align: center;
 }
 
 .novel-page h1.is-empty::before {
@@ -224,7 +252,7 @@ select:disabled {
 }
 
 /* Paragrafi romanzo: stesso font dell'azione della sceneggiatura (Courier Prime) o personalizzato */
-.novel-page p {
+.novel-page p:not(.novel-subtitle) {
   font-family: var(--font-el-paragraph, var(--font-script));
   font-size: 12pt;
   line-height: 1.85;
@@ -236,19 +264,24 @@ select:disabled {
 }
 
 /* Paragrafi con rientro prima riga (ON di default) */
-.novel-page.with-indent p {
+.novel-page.with-indent p:not(.novel-subtitle) {
   margin: 0;
   text-indent: 1.75em;
 }
 
 /* Paragrafi con rientro disattivato (OFF) */
-.novel-page.no-indent p {
+.novel-page.no-indent p:not(.novel-subtitle) {
   margin: 0 0 1em;
   text-indent: 0;
 }
 
+.novel-page.with-indent h1 + p:not(.novel-subtitle),
+.novel-page.no-indent h1 + p:not(.novel-subtitle) {
+  margin-top: 3.75rem;
+}
+
 /* Testo giustificato (ON di default) */
-.novel-page.text-justify p {
+.novel-page.text-justify p:not(.novel-subtitle) {
   text-align: justify;
   text-justify: inter-word;
   hyphens: auto;

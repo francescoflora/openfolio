@@ -97,6 +97,13 @@ describe('project saving', () => {
     expect(useProject.getState().toast).toBeNull()
   })
 
+  it('creates novel chapters with heading, optional subtitle, and paragraph in order', async () => {
+    useProject.getState().newProject('novel', 'Romanzo')
+    const id = useProject.getState().selectedId!
+    const doc = useProject.getState().scenes[id]!
+    expect(doc.content.map((n) => n.type)).toEqual(['heading', 'subtitle', 'paragraph'])
+  })
+
   it('prevents simultaneous writes from repeated save commands', async () => {
     const complete = suspendSave()
     const saving = useProject.getState().save()
