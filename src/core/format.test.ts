@@ -52,7 +52,7 @@ describe('screenplay formatting', () => {
     const novel: Project = { ...project, mode: 'novel' }
     const on = compileHtml({ ...novel, settings: { ...novel.settings, justify: true } }, { s1: scene }, true)
     expect(on).toContain('<section class="novel justify">')
-    expect(on).toContain('.novel.justify p { text-align: justify; }')
+    expect(on).toContain('.novel.justify p:not(.novel-subtitle) { text-align: justify; }')
     const off = compileHtml(novel, { s1: scene }, true)
     expect(off).toContain('<section class="novel">')
   })

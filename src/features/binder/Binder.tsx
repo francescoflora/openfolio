@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DragEvent } from 'react'
 import { ChevronRight, FileText, Folder, FolderOpen, LayoutGrid, List, PenLine, Plus, Trash2 } from 'lucide-react'
 import type { BinderNode } from '@/core/types'
@@ -29,9 +29,23 @@ interface DragProps {
   onDragId: (id: string | null) => void
   over: { id: string; pos: DropPosition } | null
   onOver: (o: { id: string; pos: DropPosition } | null) => void
+  editingId: string | null
+  onStartEdit: (id: string | null) => void
+  onOpenMenu: (id: string, x: number, y: number) => void
 }
 
-function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: BinderNode; depth: number } & DragProps) {
+function NodeRow({
+  node,
+  depth,
+  dragId,
+  onDragId,
+  over,
+  onOver,
+  editingId,
+  onStartEdit,
+  onOpenMenu,
+}: { node: BinderNode; depth: number } & DragProps) {
+  const editing = editingId === node.id
   const selected = useProject((s) => s.selectedId === node.id)
   const lang = useProject((s) => s.language)
   const select = useProject((s) => s.select)
@@ -41,7 +55,6 @@ function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: Binder
   const remove = useProject((s) => s.remove)
   const moveNode = useProject((s) => s.moveNode)
   const [open, setOpen] = useState(true)
-  const [editing, setEditing] = useState(false)
   const t = uiText(lang)
 
   const words = node.kind === 'scene' ? node.metadata.wordCount ?? 0 : 0
@@ -52,7 +65,7 @@ function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: Binder
   const commit = (value: string) => {
     const title = value.trim()
     if (title) rename(node.id, title)
-    setEditing(false)
+    onStartEdit(null)
   }
 
   const dropPos = (e: DragEvent<HTMLDivElement>): DropPosition => {
@@ -100,6 +113,11 @@ function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: Binder
           onDragId(null)
           onOver(null)
         }}
+        onContextMenu={(e) => {
+          if (editing) return
+          e.preventDefault()
+          onOpenMenu(node.id, e.clientX, e.clientY)
+        }}
         className={cn(
           'group relative flex items-center gap-1.5 rounded-md pr-1 text-sm cursor-pointer',
           selected ? 'bg-accent/12 text-ink' : 'text-ink-soft hover:bg-surface-2',
@@ -126,18 +144,19 @@ function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: Binder
         <button
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
           onClick={() => (node.kind === 'scene' ? select(node.id) : setOpen((o) => !o))}
-          onDoubleClick={() => setEditing(true)}
+          onDoubleClick={() => onStartEdit(node.id)}
         >
           <RowIcon node={node} open={open} />
           {editing ? (
             <input
               autoFocus
+              onFocus={(e) => e.currentTarget.select()}
               defaultValue={node.title}
               className="min-w-0 flex-1 rounded border border-accent bg-surface px-1 text-sm outline-none"
               onBlur={(e) => commit(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') commit((e.target as HTMLInputElement).value)
-                if (e.key === 'Escape') setEditing(false)
+                if (e.key === 'Escape') onStartEdit(null)
               }}
             />
           ) : (
@@ -177,6 +196,9 @@ function NodeRow({ node, depth, dragId, onDragId, over, onOver }: { node: Binder
               onDragId={onDragId}
               over={over}
               onOver={onOver}
+              editingId={editingId}
+              onStartEdit={onStartEdit}
+              onOpenMenu={onOpenMenu}
             />
           ))}
         </div>
@@ -195,8 +217,27 @@ export function Binder() {
   const selectedId = useProject((s) => s.selectedId)
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ id: string; pos: DropPosition } | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const t = uiText(lang)
   const nodes = binder ?? []
+
+  useEffect(() => {
+    if (!menu) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [menu])
+
+  const openMenu = (id: string, x: number, y: number) => {
+    setMenu({
+      id,
+      x: Math.max(8, Math.min(x, window.innerWidth - 168)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 48)),
+    })
+  }
 
   const selectedParentId = (() => {
     if (!binder || !selectedId) return null
@@ -258,9 +299,42 @@ export function Binder() {
             onDragId={setDragId}
             over={over}
             onOver={setOver}
+            editingId={editingId}
+            onStartEdit={setEditingId}
+            onOpenMenu={openMenu}
           />
         ))}
       </div>
+      {menu && (
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onMouseDown={() => setMenu(null)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setMenu(null)
+            }}
+          />
+          <div
+            role="menu"
+            className="fixed z-50 min-w-36 rounded-md border border-border bg-surface p-1 text-sm shadow-lg"
+            style={{ left: menu.x, top: menu.y }}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus
+              className="flex w-full items-center rounded px-2 py-1 text-left text-ink-soft hover:bg-surface-2 hover:text-ink cursor-pointer"
+              onClick={() => {
+                setEditingId(menu.id)
+                setMenu(null)
+              }}
+            >
+              {t.renameTitle}
+            </button>
+          </div>
+        </>
+      )}
     </aside>
   )
 }

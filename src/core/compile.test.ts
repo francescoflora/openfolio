@@ -61,6 +61,33 @@ describe('compile', () => {
     expect(txt.indexOf('Ciao mondo')).toBeLessThan(txt.indexOf('Buonanotte'))
   })
 
+  it('omits empty novel subtitles and exports non-empty ones', () => {
+    const emptySubtitle: SceneDoc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },
+        { type: 'subtitle' },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Ciao mondo' }] },
+      ],
+    }
+    const emptyHtml = compileHtml(project, { s1: emptySubtitle, s2: scenes.s2! }, true)
+    expect(emptyHtml).not.toContain('<p class="novel-subtitle">')
+
+    const withSubtitle: SceneDoc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },
+        { type: 'subtitle', content: [{ type: 'text', text: 'Sotto il cielo' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Ciao mondo' }] },
+      ],
+    }
+    const docs = { s1: withSubtitle, s2: scenes.s2! }
+    const html = compileHtml(project, docs, true)
+    expect(html).toContain('<p class="novel-subtitle">Sotto il cielo</p>')
+    expect(compileMarkdown(project, docs)).toContain('*Sotto il cielo*')
+    expect(compileText(project, docs)).toContain('Sotto il cielo')
+  })
+
   it('compiles screenplay html with section heading', () => {
     const spProject: Project = {
       ...project,

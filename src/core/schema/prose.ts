@@ -18,6 +18,13 @@ export const proseSchema = new Schema({
       parseDOM: [1, 2, 3].map((level) => ({ tag: `h${level}`, attrs: { level } })),
       toDOM: (node) => [`h${node.attrs.level}`, 0],
     },
+    subtitle: {
+      content: 'inline*',
+      group: 'block',
+      defining: true,
+      parseDOM: [{ tag: 'p.novel-subtitle' }],
+      toDOM: () => ['p', { class: 'novel-subtitle' }, 0],
+    },
     blockquote: {
       content: 'block+',
       group: 'block',

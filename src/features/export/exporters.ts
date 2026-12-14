@@ -92,10 +92,27 @@ function proseParagraph(
   node: JSONContent,
   bodyFont: string,
   headingFont: string,
+  subtitleFont: string,
   fontSizePt: number,
   justify = true,
   indent = true,
+  tightHeading = false,
 ) {
+  if (node.type === 'subtitle') {
+    return new docx.Paragraph({
+      children: [
+        new docx.TextRun({
+          text: textOf(node, ' '),
+          italics: true,
+          size: fontSizePt * 2,
+          font: subtitleFont,
+        }),
+      ],
+      alignment: docx.AlignmentType.CENTER,
+      spacing: { before: 0, after: 360 },
+    })
+  }
+
   if (node.type === 'heading') {
     const level = Number(node.attrs?.level ?? 2)
     const headingSize = level <= 1 ? (fontSizePt + 4) * 2 : (fontSizePt + 2) * 2
@@ -109,7 +126,7 @@ function proseParagraph(
         }),
       ],
       alignment: docx.AlignmentType.CENTER,
-      spacing: { before: 720, after: 360 },
+      spacing: { before: 720, after: tightHeading ? 120 : 360 },
     })
   }
 
@@ -175,6 +192,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     project.settings.elementFonts?.heading,
     bodyFont,
   )
+  const subtitleFont = cleanFontName(project.settings.elementFonts?.subtitle, headingFont)
   const fontSizePt = project.settings.fontSizePt || 12
 
   const hasTitlePage = (tp as any)?.disabled !== true
@@ -339,7 +357,15 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     }
     isFirstSceneInBlock = false
 
-    for (const n of u.doc.content) {
+    for (let i = 0; i < u.doc.content.length; i++) {
+      const n = u.doc.content[i]!
+      if (project.mode === 'novel' && n.type === 'subtitle' && !textOf(n, ' ').trim()) continue
+      const next = u.doc.content[i + 1]
+      const tightHeading =
+        project.mode === 'novel' &&
+        n.type === 'heading' &&
+        next?.type === 'subtitle' &&
+        Boolean(textOf(next, ' ').trim())
       currentSceneChildren.push(
         project.mode === 'screenplay'
           ? screenplayParagraph(docx, n, project.settings.elementFonts)
@@ -348,9 +374,11 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
               n,
               bodyFont,
               headingFont,
+              subtitleFont,
               fontSizePt,
               project.settings.justify ?? true,
               project.settings.indent ?? true,
+              tightHeading,
             ),
       )
     }
@@ -417,6 +445,9 @@ function proseXhtml(node: JSONContent): string {
       return t
     })
     .join('')
+  if (node.type === 'subtitle') {
+    return textOf(node, ' ').trim() ? `<p class="novel-subtitle">${text}</p>` : ''
+  }
   return `<p>${text || '&nbsp;'}</p>`
 }
 
@@ -425,7 +456,7 @@ function inlineXhtml(node: JSONContent): string {
 }
 
 function sceneXhtml(doc: SceneDoc, mode: Project['mode']): string {
-  if (mode === 'novel') return doc.content.map(proseXhtml).join('\n')
+  if (mode === 'novel') return doc.content.map(proseXhtml).filter(Boolean).join('\n')
   return doc.content.map((n) => `<p class="el-${n.type}">${inlineXhtml(n) || '&nbsp;'}</p>`).join('\n')
 }
 
@@ -484,7 +515,7 @@ export async function exportEpub(project: Project, scenes: Record<string, SceneD
   const justifyCss = project.settings.justify ? ' p{text-align:justify}' : ''
   zip.file(
     'OEBPS/style.css',
-    `body{font-family:serif;line-height:1.5} h1,h2,h3{font-family:sans-serif} .scene{page-break-before:always;break-before:page}${justifyCss}`,
+    `body{font-family:serif;line-height:1.5} h1,h2,h3{font-family:sans-serif} .scene{page-break-before:always;break-before:page}${justifyCss}.novel-subtitle{text-align:center;font-style:italic;text-indent:0}`,
   )
 
   const tp = project.settings.titlePage

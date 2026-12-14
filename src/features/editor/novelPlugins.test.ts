@@ -23,7 +23,7 @@ function runEnter(state: EditorState): EditorState {
 }
 
 describe('novelKeymap', () => {
-  it('splits non-empty chapter heading into a paragraph below it', () => {
+  it('splits a non-empty chapter heading into an optional subtitle below it', () => {
     const initial = stateOf([
       {
         type: 'heading',
@@ -31,12 +31,11 @@ describe('novelKeymap', () => {
         content: [{ type: 'text', text: 'CAPITOLO 1' }],
       },
     ])
-    // Position at end of 'CAPITOLO 1'
     const next = runEnter(at(initial, 11))
     expect(next.doc.childCount).toBe(2)
     expect(next.doc.child(0).type.name).toBe('heading')
     expect(next.doc.child(0).textContent).toBe('CAPITOLO 1')
-    expect(next.doc.child(1).type.name).toBe('paragraph')
+    expect(next.doc.child(1).type.name).toBe('subtitle')
     expect(next.doc.child(1).textContent).toBe('')
   })
 
@@ -47,6 +46,48 @@ describe('novelKeymap', () => {
         attrs: { level: 1 },
       },
     ])
+    const next = runEnter(at(initial, 1))
+    expect(next.doc.childCount).toBe(1)
+    expect(next.doc.child(0).type.name).toBe('paragraph')
+  })
+
+  it('splits a non-empty subtitle into a paragraph below it', () => {
+    const initial = stateOf([
+      {
+        type: 'subtitle',
+        content: [{ type: 'text', text: 'Sotto' }],
+      },
+    ])
+    const next = runEnter(at(initial, 6))
+    expect(next.doc.childCount).toBe(2)
+    expect(next.doc.child(0).type.name).toBe('subtitle')
+    expect(next.doc.child(0).textContent).toBe('Sotto')
+    expect(next.doc.child(1).type.name).toBe('paragraph')
+    expect(next.doc.child(1).textContent).toBe('')
+  })
+
+  it('skips an empty subtitle into the following paragraph on Enter', () => {
+    const initial = stateOf([
+      {
+        type: 'heading',
+        attrs: { level: 1 },
+        content: [{ type: 'text', text: 'Titolo' }],
+      },
+      { type: 'subtitle' },
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Testo' }],
+      },
+    ])
+    const next = runEnter(at(initial, 9))
+    expect(next.doc.childCount).toBe(2)
+    expect(next.doc.child(1).type.name).toBe('paragraph')
+    expect(next.doc.child(1).textContent).toBe('Testo')
+    expect(next.selection.from).toBe(9)
+  })
+
+  it('converts a lone empty subtitle to paragraph on Enter', () => {
+    const initial = stateOf([{ type: 'subtitle' }])
     const next = runEnter(at(initial, 1))
     expect(next.doc.childCount).toBe(1)
     expect(next.doc.child(0).type.name).toBe('paragraph')
