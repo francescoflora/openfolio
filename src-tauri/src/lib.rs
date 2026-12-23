@@ -69,6 +69,12 @@ fn resize_window_centered(
 ) -> Result<(), String> {
     use tauri::{LogicalSize, Size};
 
+    // Clear min_size first so shrinking below a previous minimum happens
+    // atomically in one SetWindowPos without an intermediate jump.
+    window
+        .set_min_size(None::<Size>)
+        .map_err(|e| e.to_string())?;
+
     #[cfg(windows)]
     {
         let monitor = window
@@ -77,10 +83,12 @@ fn resize_window_centered(
             .ok_or_else(|| "No monitor found".to_string())?;
         let scale = monitor.scale_factor();
         let work = monitor.work_area();
-        let w = (width * scale).round() as i32;
-        let h = (height * scale).round() as i32;
-        let x = work.position.x + ((work.size.width as i32 - w) / 2);
-        let y = work.position.y + ((work.size.height as i32 - h) / 2);
+        let max_w = work.size.width as i32;
+        let max_h = work.size.height as i32;
+        let w = ((width * scale).round() as i32).min(max_w);
+        let h = ((height * scale).round() as i32).min(max_h);
+        let x = work.position.x + ((max_w - w) / 2);
+        let y = work.position.y + ((max_h - h) / 2);
         let hwnd = window.hwnd().map_err(|e| e.to_string())?;
         unsafe {
             SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE)

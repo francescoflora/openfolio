@@ -3,11 +3,11 @@ import type { Project } from '@/core/types'
 import { compileUnits, escapeHtml, SCREENPLAY_INDENT_IN } from '@/core/compile'
 import { slug, textOf } from '@/core/stats'
 import { saveExport } from '@/core/fileio'
+import { pageGeometry } from '@/core/pageSize'
+import { NOVEL_LAYOUT, resolvedElementFont } from '@/core/layoutSpec'
 
 const inches = (n: number) => Math.round(n * 1440)
 const FONT = 'Courier Prime'
-// docx defaults to A4; screenplays (and the editor/PDF) are US Letter, 1in margins.
-const LETTER_TWIP = { width: 12240, height: 15840 }
 const PAGE_MARGIN_TWIP = 1440
 
 // ---------------------------------------------------------------------------
@@ -97,6 +97,7 @@ function proseParagraph(
   justify = true,
   indent = true,
   tightHeading = false,
+  afterHeadingGap = false,
 ) {
   if (node.type === 'subtitle') {
     return new docx.Paragraph({
@@ -104,18 +105,18 @@ function proseParagraph(
         new docx.TextRun({
           text: textOf(node, ' '),
           italics: true,
-          size: fontSizePt * 2,
+          size: Math.round(NOVEL_LAYOUT.subtitleFontPt * 2),
           font: subtitleFont,
         }),
       ],
       alignment: docx.AlignmentType.CENTER,
-      spacing: { before: 0, after: 360 },
+      spacing: { before: 0, after: Math.round(NOVEL_LAYOUT.subtitleMarginBottomPt * 20) },
     })
   }
 
   if (node.type === 'heading') {
     const level = Number(node.attrs?.level ?? 2)
-    const headingSize = level <= 1 ? (fontSizePt + 4) * 2 : (fontSizePt + 2) * 2
+    const headingSize = level <= 1 ? Math.round(NOVEL_LAYOUT.headingFontPt * 2) : Math.round((NOVEL_LAYOUT.headingFontPt - 2) * 2)
     return new docx.Paragraph({
       children: [
         new docx.TextRun({
@@ -126,7 +127,10 @@ function proseParagraph(
         }),
       ],
       alignment: docx.AlignmentType.CENTER,
-      spacing: { before: 720, after: tightHeading ? 120 : 360 },
+      spacing: {
+        before: Math.round(NOVEL_LAYOUT.headingPaddingTopPt * 20),
+        after: tightHeading ? Math.round(NOVEL_LAYOUT.headingMarginBottomPt * 20) : Math.round(NOVEL_LAYOUT.headingMarginBottomPt * 20),
+      },
     })
   }
 
@@ -140,15 +144,20 @@ function proseParagraph(
           bold: marks.includes('strong'),
           italics: true,
           font: bodyFont,
-          size: fontSizePt * 2,
+          size: Math.round(NOVEL_LAYOUT.blockquoteFontPt * 2),
         }),
       ]
     })
     return new docx.Paragraph({
       children: runs.length ? runs : [new docx.TextRun('')],
       alignment: justify ? docx.AlignmentType.JUSTIFIED : undefined,
-      indent: { left: 720, right: 720 },
-      spacing: { before: 180, after: 180 },
+      indent: { left: 480, right: 480 },
+      spacing: {
+        before: Math.round(fontSizePt * 20),
+        after: Math.round(fontSizePt * 20),
+        line: Math.round(240 * NOVEL_LAYOUT.bodyLineHeight),
+        lineRule: docx.LineRuleType.AUTO,
+      },
     })
   }
 
@@ -161,19 +170,24 @@ function proseParagraph(
         bold: marks.includes('strong'),
         italics: marks.includes('em'),
         font: bodyFont,
-        size: fontSizePt * 2,
+        size: Math.round(NOVEL_LAYOUT.bodyFontPt * 2),
       }),
     ]
   })
 
+  const indentTwip = Math.round(NOVEL_LAYOUT.bodyIndentEm * NOVEL_LAYOUT.bodyFontPt * 20)
+  const headingGapBefore = afterHeadingGap
+    ? Math.round((NOVEL_LAYOUT.headingBodyGapPt - NOVEL_LAYOUT.headingMarginBottomPt) * 20)
+    : 0
   return new docx.Paragraph({
     children: runs.length ? runs : [new docx.TextRun('')],
     alignment: justify ? docx.AlignmentType.JUSTIFIED : undefined,
-    indent: indent ? { firstLine: 420 } : undefined,
+    indent: indent ? { firstLine: indentTwip } : undefined,
     spacing: {
-      line: 360,
+      before: headingGapBefore,
+      line: Math.round(240 * NOVEL_LAYOUT.bodyLineHeight),
       lineRule: docx.LineRuleType.AUTO,
-      after: indent ? 0 : 120,
+      after: indent ? 0 : Math.round(NOVEL_LAYOUT.noIndentMarginBottomEm * NOVEL_LAYOUT.bodyFontPt * 20),
     },
   })
 }
@@ -182,18 +196,20 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
   const docx = await import('docx')
   const units = compileUnits(project, scenes)
   const tp = project.settings.titlePage
+  const page = pageGeometry(project.settings.pageSize)
+  const pageSize = { width: page.widthTwip, height: page.heightTwip }
   const titleChildren: InstanceType<Docx['Paragraph']>[] = []
 
   const bodyFont = cleanFontName(
-    project.settings.elementFonts?.paragraph || project.settings.fontFamily,
-    project.mode === 'screenplay' ? 'Courier Prime' : 'EB Garamond',
+    resolvedElementFont(project, project.mode === 'novel' ? 'paragraph' : 'action'),
+    'Courier Prime',
   )
   const headingFont = cleanFontName(
-    project.settings.elementFonts?.heading,
+    resolvedElementFont(project, project.mode === 'novel' ? 'heading' : 'scene_heading'),
     bodyFont,
   )
-  const subtitleFont = cleanFontName(project.settings.elementFonts?.subtitle, headingFont)
-  const fontSizePt = project.settings.fontSizePt || 12
+  const subtitleFont = cleanFontName(resolvedElementFont(project, 'subtitle'), headingFont)
+  const fontSizePt = NOVEL_LAYOUT.bodyFontPt
 
   const hasTitlePage = (tp as any)?.disabled !== true
 
@@ -269,7 +285,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     sections.push({
       properties: {
         page: {
-          size: { width: LETTER_TWIP.width, height: LETTER_TWIP.height },
+          size: pageSize,
           margin: { top: PAGE_MARGIN_TWIP, right: PAGE_MARGIN_TWIP, bottom: PAGE_MARGIN_TWIP, left: PAGE_MARGIN_TWIP },
         },
       },
@@ -303,7 +319,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     const sceneSection: any = {
       properties: {
         page: {
-          size: { width: LETTER_TWIP.width, height: LETTER_TWIP.height },
+          size: pageSize,
           margin: { top: PAGE_MARGIN_TWIP, right: PAGE_MARGIN_TWIP, bottom: PAGE_MARGIN_TWIP, left: PAGE_MARGIN_TWIP },
           pageNumbers: isFirstSceneSection ? { start: 1 } : undefined,
         },
@@ -343,7 +359,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
       sections.push({
         properties: {
           page: {
-            size: { width: LETTER_TWIP.width, height: LETTER_TWIP.height },
+            size: pageSize,
             margin: { top: PAGE_MARGIN_TWIP, right: PAGE_MARGIN_TWIP, bottom: PAGE_MARGIN_TWIP, left: PAGE_MARGIN_TWIP },
           },
         },
@@ -357,6 +373,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     }
     isFirstSceneInBlock = false
 
+    let prevRenderedType: string | null = null
     for (let i = 0; i < u.doc.content.length; i++) {
       const n = u.doc.content[i]!
       if (project.mode === 'novel' && n.type === 'subtitle' && !textOf(n, ' ').trim()) continue
@@ -366,6 +383,8 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
         n.type === 'heading' &&
         next?.type === 'subtitle' &&
         Boolean(textOf(next, ' ').trim())
+      const afterHeadingGap =
+        project.mode === 'novel' && n.type === 'paragraph' && prevRenderedType === 'heading'
       currentSceneChildren.push(
         project.mode === 'screenplay'
           ? screenplayParagraph(docx, n, project.settings.elementFonts)
@@ -379,8 +398,10 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
               project.settings.justify ?? true,
               project.settings.indent ?? true,
               tightHeading,
+              afterHeadingGap,
             ),
       )
+      prevRenderedType = n.type ?? null
     }
   }
 
@@ -390,7 +411,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
     sections.push({
       properties: {
         page: {
-          size: { width: LETTER_TWIP.width, height: LETTER_TWIP.height },
+          size: pageSize,
           margin: { top: PAGE_MARGIN_TWIP, right: PAGE_MARGIN_TWIP, bottom: PAGE_MARGIN_TWIP, left: PAGE_MARGIN_TWIP },
         },
       },
@@ -408,7 +429,7 @@ export async function buildDocxDocument(project: Project, scenes: Record<string,
           },
           paragraph: {
             spacing: {
-              line: 360,
+              line: Math.round(240 * (project.mode === 'novel' ? NOVEL_LAYOUT.bodyLineHeight : 1.18)),
               lineRule: docx.LineRuleType.AUTO,
             },
           },

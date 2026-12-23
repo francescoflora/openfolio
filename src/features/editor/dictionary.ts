@@ -2,6 +2,7 @@ import type { Language } from '@/core/types'
 import type { SpellChecker } from './spellcheck'
 
 const cache = new Map<Language, Promise<SpellChecker>>()
+const resolvedCache = new Map<Language, SpellChecker>()
 
 async function createChecker(lang: Language): Promise<SpellChecker> {
   const [{ Espells }, aff, dic] = await Promise.all([
@@ -20,13 +21,22 @@ async function createChecker(lang: Language): Promise<SpellChecker> {
   return { correct }
 }
 
+export function getCachedChecker(lang: Language): SpellChecker | null {
+  return resolvedCache.get(lang) ?? null
+}
+
 export function loadChecker(lang: Language): Promise<SpellChecker> {
   let pending = cache.get(lang)
   if (!pending) {
-    pending = createChecker(lang).catch((err) => {
-      cache.delete(lang)
-      throw err
-    })
+    pending = createChecker(lang)
+      .then((checker) => {
+        resolvedCache.set(lang, checker)
+        return checker
+      })
+      .catch((err) => {
+        cache.delete(lang)
+        throw err
+      })
     cache.set(lang, pending)
   }
   return pending

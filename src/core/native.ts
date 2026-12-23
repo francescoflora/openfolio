@@ -2,6 +2,7 @@ import { isTauri } from './persistence'
 import type { SceneDoc } from './json'
 import { serializeScene, parseFountainScenes } from './fountain'
 import { serializeFdx, parseFdx } from './fdx'
+import type { NovelPdfLayout } from './layoutSpec'
 
 export async function nativeExportFountain(scenes: SceneDoc[]): Promise<string> {
   if (isTauri()) {
@@ -64,6 +65,7 @@ export interface NativePdfPayload {
   has_title_page?: boolean
   page_numbers?: boolean
   page_size?: string
+  layout?: NovelPdfLayout
   scenes: SceneDoc[]
 }
 

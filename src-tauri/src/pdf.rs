@@ -1,4 +1,4 @@
-use crate::models::{PdfExportPayload, SceneDoc};
+use crate::models::{NovelPdfLayout, PdfExportPayload, SceneDoc};
 use printpdf::*;
 
 const MM_PER_INCH: f32 = 25.4;
@@ -71,6 +71,111 @@ pub enum FontKind {
     Helvetica,
     HelveticaBold,
     Courier,
+}
+
+#[derive(Clone)]
+struct FontSet {
+    regular: PdfFontHandle,
+    bold: PdfFontHandle,
+    italic: PdfFontHandle,
+    kind_regular: FontKind,
+    kind_bold: FontKind,
+}
+
+fn font_kind_from_family(family: &str) -> &'static str {
+    let ff = family.to_lowercase();
+    if ff.contains("courier") || ff.contains("mono") {
+        "courier"
+    } else if ff.contains("sans")
+        || ff.contains("helvetica")
+        || ff.contains("inter")
+        || ff.contains("outfit")
+        || ff.contains("arial")
+        || ff.contains("trebuchet")
+    {
+        "helvetica"
+    } else {
+        "times"
+    }
+}
+
+fn fonts_for_kind(kind: &str) -> FontSet {
+    if kind.eq_ignore_ascii_case("courier") {
+        FontSet {
+            regular: PdfFontHandle::Builtin(BuiltinFont::Courier),
+            bold: PdfFontHandle::Builtin(BuiltinFont::CourierBold),
+            italic: PdfFontHandle::Builtin(BuiltinFont::CourierOblique),
+            kind_regular: FontKind::Courier,
+            kind_bold: FontKind::Courier,
+        }
+    } else if kind.eq_ignore_ascii_case("helvetica") {
+        FontSet {
+            regular: PdfFontHandle::Builtin(BuiltinFont::Helvetica),
+            bold: PdfFontHandle::Builtin(BuiltinFont::HelveticaBold),
+            italic: PdfFontHandle::Builtin(BuiltinFont::HelveticaOblique),
+            kind_regular: FontKind::Helvetica,
+            kind_bold: FontKind::HelveticaBold,
+        }
+    } else {
+        FontSet {
+            regular: PdfFontHandle::Builtin(BuiltinFont::TimesRoman),
+            bold: PdfFontHandle::Builtin(BuiltinFont::TimesBold),
+            italic: PdfFontHandle::Builtin(BuiltinFont::TimesItalic),
+            kind_regular: FontKind::TimesRoman,
+            kind_bold: FontKind::TimesBold,
+        }
+    }
+}
+
+/// Values mirror src/core/layoutSpec.ts (NOVEL_LAYOUT).
+struct NovelLayoutValues {
+    heading_font_pt: f32,
+    heading_line_height: f32,
+    heading_padding_top_pt: f32,
+    heading_margin_bottom_pt: f32,
+    subtitle_font_pt: f32,
+    subtitle_line_height: f32,
+    subtitle_margin_bottom_pt: f32,
+    body_font_pt: f32,
+    body_line_height: f32,
+    blockquote_font_pt: f32,
+    heading_body_gap_pt: f32,
+    heading_font: String,
+    subtitle_font: String,
+    paragraph_font: String,
+    blockquote_font: String,
+}
+
+impl NovelLayoutValues {
+    fn from_payload(payload: &PdfExportPayload) -> Self {
+        let l: Option<&NovelPdfLayout> = payload.layout.as_ref();
+        let legacy = payload.font_family.as_deref().unwrap_or("serif");
+        Self {
+            heading_font_pt: l.and_then(|v| v.heading_font_pt).unwrap_or(16.8),
+            heading_line_height: l.and_then(|v| v.heading_line_height).unwrap_or(1.2),
+            heading_padding_top_pt: l.and_then(|v| v.heading_padding_top_pt).unwrap_or(42.0),
+            heading_margin_bottom_pt: l.and_then(|v| v.heading_margin_bottom_pt).unwrap_or(3.0),
+            subtitle_font_pt: l.and_then(|v| v.subtitle_font_pt).unwrap_or(12.6),
+            subtitle_line_height: l.and_then(|v| v.subtitle_line_height).unwrap_or(1.4),
+            subtitle_margin_bottom_pt: l.and_then(|v| v.subtitle_margin_bottom_pt).unwrap_or(30.0),
+            body_font_pt: l.and_then(|v| v.body_font_pt).unwrap_or(12.0),
+            body_line_height: l.and_then(|v| v.body_line_height).unwrap_or(1.85),
+            blockquote_font_pt: l.and_then(|v| v.blockquote_font_pt).unwrap_or(12.5),
+            heading_body_gap_pt: l.and_then(|v| v.heading_body_gap_pt).unwrap_or(45.0),
+            heading_font: l
+                .and_then(|v| v.heading_font.clone())
+                .unwrap_or_else(|| font_kind_from_family(legacy).to_string()),
+            subtitle_font: l
+                .and_then(|v| v.subtitle_font.clone())
+                .unwrap_or_else(|| font_kind_from_family(legacy).to_string()),
+            paragraph_font: l
+                .and_then(|v| v.paragraph_font.clone())
+                .unwrap_or_else(|| font_kind_from_family(legacy).to_string()),
+            blockquote_font: l
+                .and_then(|v| v.blockquote_font.clone())
+                .unwrap_or_else(|| font_kind_from_family(legacy).to_string()),
+        }
+    }
 }
 
 pub fn char_advance_units(ch: char, kind: FontKind) -> u16 {
@@ -647,35 +752,21 @@ fn render_novel_pages(
     let right_margin = MM_PER_INCH;
     let printable_w = page_w - left_margin - right_margin;
 
-    let font_size = payload.font_size_pt.unwrap_or(12.0);
-    let line_height_mm = font_size * 0.3528 * 1.5; // 1.5 line height
+    let layout = NovelLayoutValues::from_payload(payload);
+    let heading_fonts = fonts_for_kind(&layout.heading_font);
+    let subtitle_fonts = fonts_for_kind(&layout.subtitle_font);
+    let body_fonts = fonts_for_kind(&layout.paragraph_font);
+    let quote_fonts = fonts_for_kind(&layout.blockquote_font);
 
-    let ff = payload.font_family.as_deref().unwrap_or("serif").to_lowercase();
-    let (font_regular, font_bold, font_italic, font_kind_regular, font_kind_bold) = if ff.contains("courier") || ff.contains("mono") {
-        (
-            PdfFontHandle::Builtin(BuiltinFont::Courier),
-            PdfFontHandle::Builtin(BuiltinFont::CourierBold),
-            PdfFontHandle::Builtin(BuiltinFont::CourierOblique),
-            FontKind::Courier,
-            FontKind::Courier,
-        )
-    } else if ff.contains("sans") || ff.contains("helvetica") || ff.contains("inter") || ff.contains("outfit") {
-        (
-            PdfFontHandle::Builtin(BuiltinFont::Helvetica),
-            PdfFontHandle::Builtin(BuiltinFont::HelveticaBold),
-            PdfFontHandle::Builtin(BuiltinFont::HelveticaOblique),
-            FontKind::Helvetica,
-            FontKind::HelveticaBold,
-        )
-    } else {
-        (
-            PdfFontHandle::Builtin(BuiltinFont::TimesRoman),
-            PdfFontHandle::Builtin(BuiltinFont::TimesBold),
-            PdfFontHandle::Builtin(BuiltinFont::TimesItalic),
-            FontKind::TimesRoman,
-            FontKind::TimesBold,
-        )
-    };
+    let font_size = layout.body_font_pt;
+    let heading_line_height_mm = layout.heading_font_pt * 0.3528 * layout.heading_line_height;
+    let subtitle_line_height_mm = layout.subtitle_font_pt * 0.3528 * layout.subtitle_line_height;
+    let heading_pad_top_mm = layout.heading_padding_top_pt * 0.3528;
+    let heading_margin_bottom_mm = layout.heading_margin_bottom_pt * 0.3528;
+    let subtitle_margin_bottom_mm = layout.subtitle_margin_bottom_pt * 0.3528;
+    let heading_body_gap_mm = layout.heading_body_gap_pt * 0.3528;
+    let body_indent_mm = 1.75 * layout.body_font_pt * 0.3528;
+    let no_indent_gap_mm = layout.body_font_pt * 0.3528;
 
     let mut pdf_pages = Vec::new();
     let mut cur_ops: Vec<Op> = Vec::new();
@@ -683,9 +774,11 @@ fn render_novel_pages(
     let mut page_num_counter: usize = 0;
     let mut has_seen_scene = false;
     let mut cur_scene_is_section = false;
+    let mut last_was_heading = false;
 
     let show_page_numbers = payload.page_numbers.unwrap_or(true);
-    let font_num = font_regular.clone();
+    let font_num = body_fonts.regular.clone();
+    let font_kind_regular = body_fonts.kind_regular;
 
     start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
 
@@ -705,6 +798,7 @@ fn render_novel_pages(
                 font_kind_regular,
             );
             start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
+            last_was_heading = false;
         }
         cur_scene_is_section = is_sec;
 
@@ -726,13 +820,13 @@ fn render_novel_pages(
             if is_part {
                 let part_text = text.to_uppercase();
                 let heading_font_pt = font_size + 6.0;
-                let part_lines = wrap_paragraph(&part_text, printable_w, printable_w, font_kind_bold, heading_font_pt);
+                let part_lines = wrap_paragraph(&part_text, printable_w, printable_w, heading_fonts.kind_bold, heading_font_pt);
 
                 // Position vertically in upper-middle of page (~52% height)
                 cur_y = page_h * 0.52;
 
                 for line in part_lines {
-                    let text_w = measure_text_width_mm(&line, font_kind_bold, heading_font_pt);
+                    let text_w = measure_text_width_mm(&line, heading_fonts.kind_bold, heading_font_pt);
                     let x = ((page_w - text_w) / 2.0).max(0.0);
 
                     cur_ops.push(Op::StartTextSection);
@@ -740,7 +834,7 @@ fn render_novel_pages(
                         pos: Point::new(Mm(x), Mm(cur_y)),
                     });
                     cur_ops.push(Op::SetFont {
-                        font: font_bold.clone(),
+                        font: heading_fonts.bold.clone(),
                         size: Pt(heading_font_pt),
                     });
                     cur_ops.push(Op::ShowText {
@@ -748,18 +842,20 @@ fn render_novel_pages(
                     });
                     cur_ops.push(Op::EndTextSection);
 
-                    cur_y -= line_height_mm * 1.5;
+                    cur_y -= heading_line_height_mm;
                 }
+                last_was_heading = false;
                 continue;
             }
 
             let is_heading = el_type == "heading" || el_type == "section_heading";
             if is_heading {
-                let heading_font_pt = font_size + 4.0;
-                let heading_lines = wrap_paragraph(&text, printable_w, printable_w, font_kind_bold, heading_font_pt);
-                let extra_top = line_height_mm * 1.8;
+                let heading_font_pt = layout.heading_font_pt;
+                let heading_lines = wrap_paragraph(&text, printable_w, printable_w, heading_fonts.kind_bold, heading_font_pt);
 
-                if cur_y - (extra_top + (heading_lines.len() as f32 + 2.0) * line_height_mm) < bottom_margin {
+                if cur_y - (heading_pad_top_mm + (heading_lines.len() as f32 + 2.0) * heading_line_height_mm) < bottom_margin
+                    && cur_y < page_h - top_margin - 0.01
+                {
                     finish_current_page(
                         &mut cur_ops,
                         &mut pdf_pages,
@@ -773,12 +869,11 @@ fn render_novel_pages(
                         font_kind_regular,
                     );
                     start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
-                } else {
-                    cur_y -= extra_top;
                 }
+                cur_y -= heading_pad_top_mm;
 
                 for line in heading_lines {
-                    if cur_y - line_height_mm < bottom_margin {
+                    if cur_y - heading_line_height_mm < bottom_margin {
                         finish_current_page(
                             &mut cur_ops,
                             &mut pdf_pages,
@@ -794,7 +889,7 @@ fn render_novel_pages(
                         start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
                     }
 
-                    let text_w = measure_text_width_mm(&line, font_kind_bold, heading_font_pt);
+                    let text_w = measure_text_width_mm(&line, heading_fonts.kind_bold, heading_font_pt);
                     let x = ((page_w - text_w) / 2.0).max(0.0);
 
                     cur_ops.push(Op::StartTextSection);
@@ -802,7 +897,7 @@ fn render_novel_pages(
                         pos: Point::new(Mm(x), Mm(cur_y)),
                     });
                     cur_ops.push(Op::SetFont {
-                        font: font_bold.clone(),
+                        font: heading_fonts.bold.clone(),
                         size: Pt(heading_font_pt),
                     });
                     cur_ops.push(Op::ShowText {
@@ -810,36 +905,18 @@ fn render_novel_pages(
                     });
                     cur_ops.push(Op::EndTextSection);
 
-                    cur_y -= line_height_mm;
+                    cur_y -= heading_line_height_mm;
                 }
-                cur_y -= line_height_mm * 0.5;
+                cur_y -= heading_margin_bottom_mm;
+                last_was_heading = true;
                 continue;
             }
 
-            let is_quote = el_type == "blockquote";
-            let (font, font_kind, font_size_pt, first_line_w, other_lines_w, start_x_first, start_x_other) = if is_quote {
-                let quote_w = printable_w - 25.4;
-                (&font_italic, font_kind_regular, font_size, quote_w, quote_w, left_margin + 12.7, left_margin + 12.7)
-            } else {
-                let ind = if payload.indent.unwrap_or(true) { 10.0 } else { 0.0 };
-                (&font_regular, font_kind_regular, font_size, printable_w - ind, printable_w, left_margin + ind, left_margin)
-            };
-
-            let justify = payload.justify.unwrap_or(true);
-
-            for paragraph in text.lines() {
-                let p_trimmed = paragraph.trim();
-                if p_trimmed.is_empty() {
-                    continue;
-                }
-
-                let p_lines = wrap_paragraph(p_trimmed, first_line_w, other_lines_w, font_kind, font_size_pt);
-                if p_lines.is_empty() {
-                    continue;
-                }
-
-                let extra_top = line_height_mm * 0.35;
-                if cur_y - (extra_top + line_height_mm) < bottom_margin {
+            if el_type == "subtitle" {
+                let sub_font_pt = layout.subtitle_font_pt;
+                let sub_lines = wrap_paragraph(&text, printable_w, printable_w, subtitle_fonts.kind_regular, sub_font_pt);
+                let block_h = sub_lines.len() as f32 * subtitle_line_height_mm;
+                if cur_y - block_h < bottom_margin && cur_y < page_h - top_margin - 0.01 {
                     finish_current_page(
                         &mut cur_ops,
                         &mut pdf_pages,
@@ -853,13 +930,106 @@ fn render_novel_pages(
                         font_kind_regular,
                     );
                     start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
+                }
+                for line in sub_lines {
+                    let text_w = measure_text_width_mm(&line, subtitle_fonts.kind_regular, sub_font_pt);
+                    let x = ((page_w - text_w) / 2.0).max(0.0);
+                    cur_ops.push(Op::StartTextSection);
+                    cur_ops.push(Op::SetTextCursor {
+                        pos: Point::new(Mm(x), Mm(cur_y)),
+                    });
+                    cur_ops.push(Op::SetFont {
+                        font: subtitle_fonts.italic.clone(),
+                        size: Pt(sub_font_pt),
+                    });
+                    cur_ops.push(Op::ShowText {
+                        items: vec![TextItem::Text(line)],
+                    });
+                    cur_ops.push(Op::EndTextSection);
+                    cur_y -= subtitle_line_height_mm;
+                }
+                cur_y -= subtitle_margin_bottom_mm;
+                last_was_heading = false;
+                continue;
+            }
+
+            let is_quote = el_type == "blockquote";
+            let indent_enabled = payload.indent.unwrap_or(true);
+            let elem_font_pt = if is_quote { layout.blockquote_font_pt } else { font_size };
+            let elem_line_height_mm = elem_font_pt * 0.3528 * layout.body_line_height;
+            let ind = if is_quote {
+                0.0
+            } else if indent_enabled {
+                body_indent_mm
+            } else {
+                0.0
+            };
+            let quote_indent = if is_quote { 2.0 * 12.0 * 0.3528 } else { 0.0 };
+            let quote_w = printable_w - quote_indent * 2.0;
+            let (font, font_kind, first_line_w, other_lines_w, start_x_first, start_x_other) = if is_quote {
+                (
+                    &quote_fonts.italic,
+                    quote_fonts.kind_regular,
+                    quote_w,
+                    quote_w,
+                    left_margin + quote_indent,
+                    left_margin + quote_indent,
+                )
+            } else {
+                (
+                    &body_fonts.regular,
+                    body_fonts.kind_regular,
+                    printable_w - ind,
+                    printable_w,
+                    left_margin + ind,
+                    left_margin,
+                )
+            };
+
+            let justify = payload.justify.unwrap_or(true);
+
+            for paragraph in text.lines() {
+                let p_trimmed = paragraph.trim();
+                if p_trimmed.is_empty() {
+                    continue;
+                }
+
+                let p_lines = wrap_paragraph(p_trimmed, first_line_w, other_lines_w, font_kind, elem_font_pt);
+                if p_lines.is_empty() {
+                    continue;
+                }
+
+                let extra_top = if last_was_heading {
+                    (heading_body_gap_mm - heading_margin_bottom_mm).max(0.0)
                 } else {
+                    0.0
+                };
+                let block_height = extra_top + p_lines.len() as f32 * elem_line_height_mm;
+                let page_fresh = cur_y >= page_h - top_margin - 0.01;
+                let available_height = page_h - top_margin - bottom_margin;
+                if !page_fresh && cur_y - block_height < bottom_margin && block_height <= available_height {
+                    finish_current_page(
+                        &mut cur_ops,
+                        &mut pdf_pages,
+                        page_w,
+                        page_h,
+                        cur_scene_is_section,
+                        show_page_numbers,
+                        &mut has_seen_scene,
+                        &mut page_num_counter,
+                        &font_num,
+                        font_kind_regular,
+                    );
+                    start_new_page(&mut cur_ops, &mut cur_y, page_h, top_margin);
+                }
+                if extra_top > 0.0 {
                     cur_y -= extra_top;
                 }
+                last_was_heading = false;
 
                 let total_p_lines = p_lines.len();
                 for (line_idx, line) in p_lines.into_iter().enumerate() {
-                    if cur_y - line_height_mm < bottom_margin {
+                    if cur_y - elem_line_height_mm < bottom_margin {
                         finish_current_page(
                             &mut cur_ops,
                             &mut pdf_pages,
@@ -881,7 +1051,7 @@ fn render_novel_pages(
                     let line_x = if is_first_line { start_x_first } else { start_x_other };
 
                     let num_spaces = line.chars().filter(|c| *c == ' ').count();
-                    let natural_w = measure_text_width_mm(&line, font_kind, font_size_pt);
+                    let natural_w = measure_text_width_mm(&line, font_kind, elem_font_pt);
                     let should_justify = justify && !is_last_line && num_spaces > 0 && natural_w < line_target_w;
 
                     let extra_pt = if should_justify {
@@ -903,7 +1073,7 @@ fn render_novel_pages(
                     });
                     cur_ops.push(Op::SetFont {
                         font: font.clone(),
-                        size: Pt(font_size_pt),
+                        size: Pt(elem_font_pt),
                     });
                     if extra_pt > 0.001 {
                         cur_ops.push(Op::SetWordSpacing { pt: Pt(extra_pt) });
@@ -916,7 +1086,10 @@ fn render_novel_pages(
                     }
                     cur_ops.push(Op::EndTextSection);
 
-                    cur_y -= line_height_mm;
+                    cur_y -= elem_line_height_mm;
+                }
+                if !is_quote && !indent_enabled {
+                    cur_y -= no_indent_gap_mm;
                 }
             }
         }
@@ -1010,6 +1183,7 @@ mod tests {
             has_title_page: None,
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![SceneDoc {
                 r#type: "doc".to_string(),
                 content: vec![
@@ -1065,6 +1239,7 @@ mod tests {
             has_title_page: None,
             page_numbers: None,
             page_size: Some("a4".to_string()),
+            layout: None,
             scenes: vec![SceneDoc {
                 r#type: "doc".to_string(),
                 content: vec![
@@ -1106,6 +1281,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![SceneDoc {
                 r#type: "doc".to_string(),
                 content: vec![
@@ -1154,6 +1330,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1215,6 +1392,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1262,6 +1440,7 @@ mod tests {
             has_title_page: Some(true),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1356,6 +1535,7 @@ mod tests {
             has_title_page: Some(true),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1446,6 +1626,7 @@ mod tests {
             has_title_page: Some(true),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1539,6 +1720,7 @@ mod tests {
             has_title_page: None, // should default to true!
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1574,6 +1756,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: Some(false),
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1618,6 +1801,7 @@ mod tests {
             has_title_page: Some(true),
             page_numbers: None,
             page_size: Some("a4".to_string()),
+            layout: None,
             scenes: vec![],
         };
 
@@ -1687,6 +1871,7 @@ mod tests {
             has_title_page: Some(true),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![],
         };
 
@@ -1747,6 +1932,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("a4".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1814,7 +2000,7 @@ mod tests {
         assert!((px - expected_part_x).abs() < 0.1, "Part heading must be centered: got {}, expected {}", px, expected_part_x);
 
         // Page 2: "Capitolo 1"
-        let chap_w = measure_text_width_mm("Capitolo 1", FontKind::TimesBold, 16.0);
+        let chap_w = measure_text_width_mm("Capitolo 1", FontKind::TimesBold, 16.8);
         let expected_chap_x = (page_w - chap_w) / 2.0;
 
         let mut found_chap_x = None;
@@ -1856,6 +2042,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -1921,6 +2108,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: None,
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),
@@ -2016,6 +2204,7 @@ mod tests {
             has_title_page: Some(false),
             page_numbers: Some(true),
             page_size: Some("letter".to_string()),
+            layout: None,
             scenes: vec![
                 SceneDoc {
                     r#type: "doc".to_string(),

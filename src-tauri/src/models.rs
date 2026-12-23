@@ -47,6 +47,40 @@ pub struct SceneDoc {
     pub content: Vec<JsonContent>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct NovelPdfLayout {
+    #[serde(default)]
+    pub heading_font_pt: Option<f32>,
+    #[serde(default)]
+    pub heading_line_height: Option<f32>,
+    #[serde(default)]
+    pub heading_padding_top_pt: Option<f32>,
+    #[serde(default)]
+    pub heading_margin_bottom_pt: Option<f32>,
+    #[serde(default)]
+    pub subtitle_font_pt: Option<f32>,
+    #[serde(default)]
+    pub subtitle_line_height: Option<f32>,
+    #[serde(default)]
+    pub subtitle_margin_bottom_pt: Option<f32>,
+    #[serde(default)]
+    pub body_font_pt: Option<f32>,
+    #[serde(default)]
+    pub body_line_height: Option<f32>,
+    #[serde(default)]
+    pub blockquote_font_pt: Option<f32>,
+    #[serde(default)]
+    pub heading_body_gap_pt: Option<f32>,
+    #[serde(default)]
+    pub heading_font: Option<String>,
+    #[serde(default)]
+    pub subtitle_font: Option<String>,
+    #[serde(default)]
+    pub paragraph_font: Option<String>,
+    #[serde(default)]
+    pub blockquote_font: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PdfExportPayload {
     pub title: String,
@@ -71,6 +105,8 @@ pub struct PdfExportPayload {
     pub has_title_page: Option<bool>,
     #[serde(default)]
     pub page_numbers: Option<bool>,
+    #[serde(default)]
+    pub layout: Option<NovelPdfLayout>,
     #[serde(default)]
     pub scenes: Vec<SceneDoc>,
 }

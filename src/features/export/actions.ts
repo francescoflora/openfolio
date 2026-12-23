@@ -5,6 +5,8 @@ import { slug } from '@/core/stats'
 import type { BinderNode, Project } from '@/core/types'
 import type { SceneDoc } from '@/core/json'
 import { nativeExportFdx, nativeExportFountain, nativeExportPdf } from '@/core/native'
+import { normalizePageSize } from '@/core/pageSize'
+import { novelPdfLayout, resolvedElementFont } from '@/core/layoutSpec'
 import { uiText } from '@/core/i18n'
 
 export type ExportFormat = 'fountain' | 'fdx' | 'txt' | 'md' | 'docx' | 'epub' | 'pdf'
@@ -123,10 +125,7 @@ export async function runExport(format: ExportFormat): Promise<boolean> {
         break
       }
       case 'pdf': {
-        const fontFamily =
-          project.settings.elementFonts?.paragraph ||
-          project.settings.fontFamily ||
-          (project.mode === 'screenplay' ? 'Courier Prime' : 'EB Garamond')
+        const fontFamily = resolvedElementFont(project, project.mode === 'novel' ? 'heading' : 'action')
 
         const hasTitlePage = (project.settings.titlePage as any)?.disabled !== true
 
@@ -153,7 +152,8 @@ export async function runExport(format: ExportFormat): Promise<boolean> {
           indent: project.settings.indent,
           has_title_page: hasTitlePage,
           page_numbers: project.settings.pageNumbers !== false,
-          page_size: 'letter',
+          page_size: normalizePageSize(project.settings.pageSize),
+          layout: project.mode === 'novel' ? novelPdfLayout(project) : undefined,
           scenes: compileExportDocs(project, scenes),
         })
         if (pdfBytes) {

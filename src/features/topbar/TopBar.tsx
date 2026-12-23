@@ -8,6 +8,7 @@ import {
   Clock,
   Download,
   FilePlus2,
+  Files,
   FileText,
   FileUp,
   FolderOpen,
@@ -24,6 +25,7 @@ import {
 import { useProject } from '@/store/useProject'
 import { EXPORT_LABEL, FORMATS_BY_MODE, runExport } from '@/features/export/actions'
 import { TEMPLATES, templateOpts } from '@/core/templates'
+import { normalizePageSize } from '@/core/pageSize'
 import { uiText } from '@/core/i18n'
 import { listRecent, clearRecents } from '@/core/persistence'
 import type { RecentProject } from '@/core/persistence'
@@ -54,7 +56,9 @@ export function TopBar() {
   const save = useProject((s) => s.save)
   const setTheme = useProject((s) => s.setTheme)
   const updateSettings = useProject((s) => s.updateSettings)
+  const pageView = useProject((s) => s.project?.settings.pageView !== false)
   const pageNumbers = useProject((s) => s.project?.settings.pageNumbers !== false)
+  const pageSize = useProject((s) => normalizePageSize(s.project?.settings.pageSize))
   const [menu, setMenu] = useState(false)
   const [openMenu, setOpenMenu] = useState(false)
   const [recentsOpen, setRecentsOpen] = useState(false)
@@ -540,6 +544,20 @@ export function TopBar() {
                   type="button"
                   className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-ink-soft hover:bg-surface-2 hover:text-ink transition-colors cursor-pointer"
                   onClick={() => {
+                    updateSettings({ pageView: !pageView })
+                  }}
+                >
+                  <div className="flex items-center gap-2">
+                    <Files className="h-4 w-4 text-ink-faint shrink-0" />
+                    <span>{t.pageViewMenu}</span>
+                  </div>
+                  {pageView && <Check className="h-4 w-4 text-accent shrink-0" />}
+                </button>
+
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-ink-soft hover:bg-surface-2 hover:text-ink transition-colors cursor-pointer"
+                  onClick={() => {
                     updateSettings({ pageNumbers: !pageNumbers })
                   }}
                 >
@@ -549,6 +567,27 @@ export function TopBar() {
                   </div>
                   {pageNumbers && <Check className="h-4 w-4 text-accent shrink-0" />}
                 </button>
+
+                <div className="px-3 py-2">
+                  <div className="mb-1.5 text-sm text-ink-soft">{t.pageSizeMenu}</div>
+                  <div className="flex items-center gap-0.5 rounded-md border border-border/80 bg-surface-2 p-0.5">
+                    {(['letter', 'a4'] as const).map((size) => (
+                      <button
+                        key={size}
+                        type="button"
+                        className={cn(
+                          'flex-1 rounded px-2 py-1 text-xs font-medium transition cursor-pointer',
+                          pageSize === size
+                            ? 'bg-accent text-accent-ink shadow-xs'
+                            : 'text-ink-soft hover:bg-surface hover:text-ink',
+                        )}
+                        onClick={() => updateSettings({ pageSize: size })}
+                      >
+                        {size === 'a4' ? t.pageSizeA4 : t.pageSizeLetter}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </>
           )}

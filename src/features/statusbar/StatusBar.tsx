@@ -10,6 +10,9 @@ export function StatusBar() {
   const mode = useProject((s) => s.project?.mode)
   const lang = useProject((s) => s.language)
   const selectedId = useProject((s) => s.selectedId)
+  const view = useProject((s) => s.view)
+  const pageView = useProject((s) => s.project?.settings.pageView !== false)
+  const editorPagination = useProject((s) => s.editorPagination)
   const zoom = useProject((s) => s.zoom ?? 100)
   const setZoom = useProject((s) => s.setZoom)
   const t = uiText(lang)
@@ -58,20 +61,35 @@ export function StatusBar() {
         <span className="shrink-0">{totalWords.toLocaleString(locale)} {t.wordsUnit}</span>
         <span className="text-border">·</span>
         <span className="shrink-0">{totalChars.toLocaleString(locale)} {t.charsUnit}</span>
-        <span className="text-border">·</span>
-        <span className="shrink-0" title={t.pagesTitle}>
-          {totalCartelle} {t.pagesUnit}
-        </span>
+        {mode === 'novel' && (
+          <>
+            <span className="text-border">·</span>
+            <span className="shrink-0" title={t.pagesTitle}>
+              {totalCartelle} {t.pagesUnit}
+            </span>
+          </>
+        )}
       </div>
 
-      {/* Center: Conteggio parole e battute per capitolo / scena */}
+      {/* Center: Conteggio parole, battute e pagina per capitolo / scena */}
       {current && (
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden sm:flex items-center gap-2 text-ink-soft pointer-events-none truncate max-w-[36%]">
+        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 hidden sm:flex items-center gap-2 text-ink-soft pointer-events-none truncate max-w-[44%]">
           <span className="truncate">{current.title?.toLowerCase()}</span>
           <span className="text-border">|</span>
-          <span>{currentWords.toLocaleString(locale)} {t.wordsUnit}</span>
+          <span className="shrink-0">{currentWords.toLocaleString(locale)} {t.wordsUnit}</span>
           <span className="text-border">·</span>
-          <span>{currentChars.toLocaleString(locale)} {t.charsUnit}</span>
+          <span className="shrink-0">{currentChars.toLocaleString(locale)} {t.charsUnit}</span>
+          {view === 'editor' && pageView && editorPagination && (
+            <>
+              <span className="text-border">·</span>
+              <span
+                className="shrink-0 font-medium tabular-nums pointer-events-auto"
+                title={t.pageIndicatorTitle}
+              >
+                {t.pageIndicator(editorPagination.currentPage, editorPagination.totalPages)}
+              </span>
+            </>
+          )}
         </div>
       )}
 

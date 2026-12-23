@@ -34,6 +34,93 @@ export function getDefaultAppSize(): { width: number; height: number } {
 }
 
 /**
+ * Attende che il browser abbia completato almeno un ciclo di paint e commit
+ * sul compositor nativo prima di ridimensionare la finestra.
+ */
+export function waitForPaintedFrame(): Promise<void> {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => resolve())
+    })
+  })
+}
+
+/**
+ * Attende che la viewport del WebView rifletta il nuovo formato finestra,
+ * evitando di montare l'editor alle vecchie dimensioni compatte.
+ */
+export function waitForViewportResize(
+  target: 'start' | 'app',
+  prevWidth: number,
+  prevHeight: number,
+  timeoutMs = 260,
+): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve()
+
+  const matches = () => {
+    const w = window.innerWidth
+    const h = window.innerHeight
+    if (target === 'app') {
+      if (w < APP_MIN_WIDTH || h < APP_MIN_HEIGHT) return false
+      if (prevWidth < APP_MIN_WIDTH && w <= prevWidth + 40) return false
+      if (prevHeight < APP_MIN_HEIGHT && h <= prevHeight + 40) return false
+      return true
+    }
+    return w <= START_WINDOW_WIDTH + 32 && h <= START_WINDOW_HEIGHT + 32
+  }
+
+  const resolveAfterFrame = (resolve: () => void) => {
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => resolve())
+    } else {
+      resolve()
+    }
+  }
+
+  if (matches()) {
+    return new Promise((resolve) => resolveAfterFrame(resolve))
+  }
+
+  return new Promise((resolve) => {
+    let settled = false
+    let rafId = 0
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('resize', onResize)
+      if (rafId && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId)
+      }
+      resolveAfterFrame(resolve)
+    }
+
+    const onResize = () => {
+      if (matches()) finish()
+    }
+
+    const poll = () => {
+      if (settled) return
+      if (matches()) {
+        finish()
+        return
+      }
+      rafId = window.requestAnimationFrame(poll)
+    }
+
+    const timer = window.setTimeout(finish, timeoutMs)
+    window.addEventListener('resize', onResize)
+    if (typeof window.requestAnimationFrame === 'function') {
+      rafId = window.requestAnimationFrame(poll)
+    }
+  })
+}
+
+/**
  * Riduce la finestra alle dimensioni compatte della schermata iniziale.
  */
 export async function applyStartWindowSize(): Promise<void> {
@@ -50,7 +137,6 @@ export async function applyStartWindowSize(): Promise<void> {
     }
 
     const { width, height } = getStartWindowSize()
-    await win.setMinSize(new LogicalSize(START_MIN_WIDTH, START_MIN_HEIGHT))
 
     // Se la finestra è già alle dimensioni compatte e non è massimizzata, evita setSize e center
     // che su Windows causano un micro-scatto per ricalcolo delle coordinate non-client
@@ -60,6 +146,7 @@ export async function applyStartWindowSize(): Promise<void> {
       const curW = Math.round(inner.width / factor)
       const curH = Math.round(inner.height / factor)
       if (Math.abs(curW - width) <= 2 && Math.abs(curH - height) <= 2) {
+        await win.setMinSize(new LogicalSize(START_MIN_WIDTH, START_MIN_HEIGHT))
         return
       }
     }
@@ -82,11 +169,13 @@ export async function applyDefaultAppSize(): Promise<void> {
   if (!isTauri()) return
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    const { LogicalSize } = await import('@tauri-apps/api/dpi')
     const { invoke } = await import('@tauri-apps/api/core')
     const win = getCurrentWindow()
 
     if (await win.isMaximized().catch(() => false)) {
-      await win.unmaximize().catch(() => {})
+      await win.setMinSize(new LogicalSize(APP_MIN_WIDTH, APP_MIN_HEIGHT))
+      return
     }
 
     const { width, height } = getDefaultAppSize()

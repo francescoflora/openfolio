@@ -22,6 +22,7 @@ import { openTextFile, readTextFromPath, resetDocumentTarget, saveDocument } fro
 import { parseProjectFile, serializeProjectFile, PROJECT_EXTENSION, SUPPORTED_PROJECT_EXTENSIONS } from '@/core/projectfile'
 import { nativeImportFdx, nativeImportFountain } from '@/core/native'
 import { countChars, countWords, slug, textOf } from '@/core/stats'
+import { DEFAULT_PAGE_SIZE, normalizePageSize } from '@/core/pageSize'
 
 export type Theme = 'light' | 'dark'
 export type ViewMode = 'editor' | 'corkboard' | 'outline'
@@ -104,7 +105,9 @@ export function newProject(
       elementFonts: loadDefaultElementFonts(mode),
       autoParentheses: opts.autoParentheses ?? (mode === 'screenplay' ? loadDefaultAutoParentheses() : true),
       autoContinued: opts.autoContinued ?? (mode === 'screenplay' ? loadDefaultAutoContinued() : true),
+      pageSize: normalizePageSize(opts.pageSize ?? DEFAULT_PAGE_SIZE),
       pageNumbers: opts.pageNumbers ?? true,
+      pageView: opts.pageView ?? true,
       ...opts,
     },
     createdAt: now,
@@ -129,7 +132,9 @@ function normalizeProject(project: Project): Project {
       elementFonts: project.settings?.elementFonts ?? {},
       autoParentheses: project.settings?.autoParentheses ?? true,
       autoContinued: project.settings?.autoContinued ?? true,
+      pageSize: normalizePageSize(project.settings?.pageSize),
       pageNumbers: project.settings?.pageNumbers ?? true,
+      pageView: project.settings?.pageView ?? true,
     },
   }
 }
@@ -207,6 +212,7 @@ interface State {
   view: ViewMode
   revisionActive: boolean
   currentElement: string | null
+  editorPagination: { currentPage: number; totalPages: number } | null
   dirty: boolean
   binderOpen: boolean
   inspectorOpen: boolean
@@ -224,6 +230,7 @@ interface State {
   toggleInspector: () => void
   setZoom: (zoom: number) => void
   setCurrentElement: (t: string | null) => void
+  setEditorPagination: (info: { currentPage: number; totalPages: number } | null) => void
   showToast: (message: string) => void
   newProject: (mode: ProjectMode, title?: string, opts?: Partial<ProjectSettings>) => void
   importScenes: (title: string, docs: SceneDoc[], mode?: ProjectMode) => void
@@ -259,6 +266,7 @@ export const useProject = create<State>((set, get) => ({
   view: 'editor',
   revisionActive: false,
   currentElement: null,
+  editorPagination: null,
   dirty: false,
   binderOpen: true,
   inspectorOpen: false,
@@ -314,7 +322,7 @@ export const useProject = create<State>((set, get) => ({
     set({ language: normalized })
   },
 
-  setView: (v) => set({ view: v }),
+  setView: (v) => set((s) => ({ view: v, editorPagination: v === 'editor' ? s.editorPagination : null })),
 
   toggleRevision: () => set((s) => ({ revisionActive: !s.revisionActive })),
 
@@ -341,6 +349,13 @@ export const useProject = create<State>((set, get) => ({
 
   setCurrentElement: (t) => {
     if (get().currentElement !== t) set({ currentElement: t })
+  },
+
+  setEditorPagination: (info) => {
+    const cur = get().editorPagination
+    if (cur === info) return
+    if (cur && info && cur.currentPage === info.currentPage && cur.totalPages === info.totalPages) return
+    set({ editorPagination: info })
   },
 
   newProject: (mode, title, opts) => {
@@ -466,6 +481,7 @@ export const useProject = create<State>((set, get) => ({
       dirty: false,
       revisionActive: false,
       currentElement: null,
+      editorPagination: null,
       inspectorOpen: false,
       view: 'editor',
     })
@@ -521,7 +537,7 @@ export const useProject = create<State>((set, get) => ({
   select: (id) => {
     const project = get().project
     if (project && get().selectedId !== id) saveLastView(project.id, { sceneId: id, scrollTop: 0 })
-    set({ selectedId: id })
+    set((s) => ({ selectedId: id, editorPagination: s.selectedId === id ? s.editorPagination : null }))
   },
 
   updateScene: (id, doc) => {
