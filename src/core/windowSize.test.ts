@@ -6,6 +6,8 @@ import {
   START_WINDOW_HEIGHT_NO_RECENTS,
   applyStartWindowSize,
   applyDefaultAppSize,
+  waitForPaintedFrame,
+  waitForViewportResize,
 } from './windowSize'
 
 describe('windowSize', () => {
@@ -28,5 +30,7 @@ describe('windowSize', () => {
   it('gracefully no-ops in non-Tauri environment', async () => {
     await expect(applyStartWindowSize()).resolves.toBeUndefined()
     await expect(applyDefaultAppSize()).resolves.toBeUndefined()
+    await expect(waitForPaintedFrame()).resolves.toBeUndefined()
+    await expect(waitForViewportResize('app', 640, 400)).resolves.toBeUndefined()
   })
 })

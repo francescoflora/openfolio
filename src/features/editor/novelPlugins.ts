@@ -2,10 +2,33 @@ import { Plugin, TextSelection } from 'prosemirror-state'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import { Fragment } from 'prosemirror-model'
 import type { Node, NodeType, Schema } from 'prosemirror-model'
+import { Decoration, DecorationSet } from 'prosemirror-view'
 import { setBlockType, splitBlock } from 'prosemirror-commands'
 import { inputRules, textblockTypeInputRule } from 'prosemirror-inputrules'
 
 export type NovelBlock = 'heading' | 'paragraph'
+
+export function isNovelChapterElement(type: string | null | undefined): boolean {
+  return type === 'heading' || type === 'subtitle'
+}
+
+/** Hides the empty optional subtitle while the cursor is in the body. */
+export function novelSubtitleVisibilityPlugin(): Plugin {
+  return new Plugin({
+    props: {
+      decorations(state) {
+        if (isNovelChapterElement(state.selection.$from.parent.type.name)) return DecorationSet.empty
+        if (state.doc.childCount < 2) return DecorationSet.empty
+        const subtitle = state.doc.child(1)
+        if (subtitle.type.name !== 'subtitle' || subtitle.content.size > 0) return DecorationSet.empty
+        const offset = state.doc.child(0).nodeSize
+        return DecorationSet.create(state.doc, [
+          Decoration.node(offset, offset + subtitle.nodeSize, { class: 'novel-subtitle-hidden' }),
+        ])
+      },
+    },
+  })
+}
 
 /** Keeps the optional subtitle slot right under the chapter heading. */
 export function ensureNovelSubtitle(doc: Node, schema: Schema): Node {
@@ -67,6 +90,17 @@ export function setNovelBlock(schema: Schema, name: NovelBlock) {
     if (!target) return false
     if (name === 'paragraph' && state.selection.$from.parent.type.name === 'subtitle') {
       return goToParagraphAfterSubtitle(schema)(state, dispatch)
+    }
+    if (name === 'heading' && state.selection.$from.parent.type.name === 'subtitle') {
+      const { $from } = state.selection
+      const index = $from.index(0)
+      const prev = index > 0 ? state.doc.child(index - 1) : null
+      if (prev?.type.name === 'heading') {
+        const headingStart = $from.before(1) - prev.nodeSize
+        const pos = headingStart + 1 + prev.content.size
+        if (dispatch) dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)).scrollIntoView())
+        return true
+      }
     }
     return setBlockType(target, name === 'heading' ? { level: 1 } : null)(state, dispatch)
   }

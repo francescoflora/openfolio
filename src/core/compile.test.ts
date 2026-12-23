@@ -168,4 +168,15 @@ describe('compile', () => {
     const htmlScreen = compileHtml(project, scenes, false)
     expect(htmlScreen).not.toContain('@bottom-center')
   })
+
+  it('uses US Letter by default and switches the print page size when set to A4', () => {
+    expect(compileHtml(project, scenes, true)).toContain('size: letter;')
+    const a4Project: Project = {
+      ...project,
+      settings: { ...project.settings, pageSize: 'a4' },
+    }
+    const html = compileHtml(a4Project, scenes, true)
+    expect(html).toContain('size: A4;')
+    expect(html).not.toContain('size: letter;')
+  })
 })

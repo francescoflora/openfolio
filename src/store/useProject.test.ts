@@ -156,4 +156,30 @@ describe('project saving', () => {
       errorLog.mockRestore()
     }
   })
+
+  it('defaults pageView to true and resets volatile editorPagination on scene/view/project changes', () => {
+    expect(useProject.getState().project?.settings.pageView).toBe(true)
+    expect(useProject.getState().project?.settings.pageSize).toBe('letter')
+
+    useProject.getState().setEditorPagination({ currentPage: 2, totalPages: 4 })
+    expect(useProject.getState().editorPagination).toEqual({ currentPage: 2, totalPages: 4 })
+
+    useProject.getState().setView('outline')
+    expect(useProject.getState().editorPagination).toBeNull()
+
+    useProject.getState().setView('editor')
+    const firstSceneId = useProject.getState().selectedId!
+    useProject.getState().addScene(null)
+    const secondSceneId = useProject.getState().selectedId!
+    useProject.getState().setEditorPagination({ currentPage: 3, totalPages: 5 })
+    useProject.getState().select(secondSceneId)
+    expect(useProject.getState().editorPagination).toEqual({ currentPage: 3, totalPages: 5 })
+
+    useProject.getState().select(firstSceneId)
+    expect(useProject.getState().editorPagination).toBeNull()
+
+    useProject.getState().setEditorPagination({ currentPage: 1, totalPages: 2 })
+    useProject.getState().closeProject()
+    expect(useProject.getState().editorPagination).toBeNull()
+  })
 })

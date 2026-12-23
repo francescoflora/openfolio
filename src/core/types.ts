@@ -2,6 +2,8 @@ export type ProjectMode = 'screenplay' | 'novel'
 
 export type Language = 'it' | 'en'
 
+export type PageSize = 'letter' | 'a4'
+
 export type NodeKind = 'folder' | 'scene'
 
 export type SceneStatus = 'idea' | 'outline' | 'draft' | 'revised' | 'final'
@@ -61,8 +63,12 @@ export interface ProjectSettings {
   autoParentheses?: boolean
   /** Automatic Character Continueds - automatically appends (CONT'D) when dialogue resumes after an action. Defaults to true. */
   autoContinued?: boolean
+  /** Paper size for editor, pagination and exports. Defaults to US Letter. */
+  pageSize?: PageSize
   /** Show page numbers in footer during PDF and DOCX export. Defaults to true. */
   pageNumbers?: boolean
+  /** Show discrete visual pages with page breaks in the editor. Defaults to true. */
+  pageView?: boolean
 }
 
 export const DEFAULT_LANGUAGE: Language = 'it'

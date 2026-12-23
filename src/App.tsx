@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { TopBar } from '@/features/topbar/TopBar'
 import { OperationNotice } from '@/features/topbar/OperationNotice'
@@ -13,7 +13,12 @@ import { SplashScreen } from '@/features/splash/SplashScreen'
 import { useProject } from '@/store/useProject'
 import { useUpdater } from '@/store/useUpdater'
 import { hasStoredLanguage, isTauri } from '@/core/persistence'
-import { applyDefaultAppSize, applyStartWindowSize } from '@/core/windowSize'
+import {
+  applyDefaultAppSize,
+  applyStartWindowSize,
+  waitForPaintedFrame,
+  waitForViewportResize,
+} from '@/core/windowSize'
 import { uiText } from '@/core/i18n'
 import type { Language } from '@/core/types'
 import logo from '@/assets/logo.svg'
@@ -155,39 +160,68 @@ export default function App() {
   }, [projectTitle])
 
   // The native window starts at the compact StartScreen size.
-  const prevHasProjectRef = useRef(false)
+  // Keep workspace mounting synced with the native window size so the editor
+  // never paints squeezed into the 640x400 launcher viewport during resize.
+  const desktop = isTauri()
+  const [windowSyncedProject, setWindowSyncedProject] = useState(false)
+  const isTransitioning = desktop && !showSplash && windowSyncedProject !== hasProject
 
   const handleSplashFinish = useCallback(() => {
     setShowSplash(false)
   }, [])
 
   useEffect(() => {
-    if (showSplash || !isTauri() || prevHasProjectRef.current === hasProject) return
+    if (!desktop || showSplash || windowSyncedProject === hasProject) return
 
-    // Click effects can run before paint. Give the destination screen a full
-    // painted frame before enlarging the native window and its WebView.
-    let resizeFrame = 0
-    const paintFrame = requestAnimationFrame(() => {
-      resizeFrame = requestAnimationFrame(() => {
-        prevHasProjectRef.current = hasProject
-        void (hasProject ? applyDefaultAppSize() : applyStartWindowSize())
-      })
-    })
+    let cancelled = false
+
+    const transitionWindow = async () => {
+      // 1. Let WebView2 commit a clean solid `bg-canvas` frame matching the
+      //    native window background so resizing shows zero stale UI corner.
+      await waitForPaintedFrame()
+      if (cancelled) return
+
+      const prevW = window.innerWidth
+      const prevH = window.innerHeight
+
+      // 2. Resize & center the native window atomically.
+      if (hasProject) {
+        await applyDefaultAppSize()
+      } else {
+        await applyStartWindowSize()
+      }
+      if (cancelled) return
+
+      // 3. Wait until WebView2 actually reflects the new viewport dimensions
+      //    before mounting the destination screen.
+      await waitForViewportResize(hasProject ? 'app' : 'start', prevW, prevH)
+      if (cancelled) return
+
+      setWindowSyncedProject(hasProject)
+    }
+
+    void transitionWindow()
 
     return () => {
-      cancelAnimationFrame(paintFrame)
-      cancelAnimationFrame(resizeFrame)
+      cancelled = true
     }
-  }, [hasProject, showSplash])
+  }, [desktop, hasProject, showSplash, windowSyncedProject])
+
+  // While the native window is still at 640x400 (during splash with a launch
+  // file or during the resize transition), avoid mounting the full editor.
+  const showWorkspace = hasProject && !!mode && (!desktop || (windowSyncedProject && !isTransitioning))
+  const showStart = !hasProject && (!desktop || (!windowSyncedProject && !isTransitioning))
 
   return (
     <>
       {showSplash && <SplashScreen isReady={isAppReady} onFinish={handleSplashFinish} />}
       <div className="flex h-full min-w-0 flex-col overflow-hidden bg-canvas">
-        {!hasProject || !mode ? (
-          <StartScreen />
-        ) : (
-          <>
+        {showStart ? (
+          <div key="start-view" className="flex h-full min-w-0 flex-1 flex-col overflow-hidden app-view-reveal">
+            <StartScreen />
+          </div>
+        ) : showWorkspace ? (
+          <div key="workspace-view" className="flex h-full min-w-0 flex-1 flex-col overflow-hidden app-view-reveal">
             <TopBar />
             <div className="flex min-h-0 min-w-0 flex-1">
               {binderOpen && <Binder />}
@@ -203,8 +237,8 @@ export default function App() {
               {view === 'editor' && inspectorOpen && <Inspector />}
             </div>
             <StatusBar />
-          </>
-        )}
+          </div>
+        ) : null}
       </div>
       <OperationNotice />
     </>

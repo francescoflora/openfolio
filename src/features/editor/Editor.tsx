@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection } from 'prosemirror-state'
 import type { Command, Plugin, Transaction } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import type { Schema } from 'prosemirror-model'
@@ -34,7 +34,7 @@ import {
 } from 'lucide-react'
 import { FontModal } from './FontModal'
 import { FindBar } from './FindBar'
-import { loadChecker } from './dictionary'
+import { getCachedChecker, loadChecker } from './dictionary'
 import { spellcheckPlugin } from './spellcheck'
 import type { SpellChecker } from './spellcheck'
 import { SCREENPLAY_ELEMENTS, screenplaySchema } from '@/core/schema/screenplay'
@@ -45,12 +45,20 @@ import type { SceneDoc } from '@/core/json'
 import { defaultScene, useProject } from '@/store/useProject'
 import { loadLastView, saveLastView } from '@/core/persistence'
 import { enterKeymap, elementPlaceholders, hardBreakKeymap, makeSetType, parentheticalKeymap, parentheticalPlugin, placeholderPlugin, screenplayInputRules, tabKeymap } from './screenplayPlugins'
-import { ensureNovelSubtitle, novelInitialSelection, novelInputRules, novelKeymap, setNovelBlock } from './novelPlugins'
+import { ensureNovelSubtitle, isNovelChapterElement, novelInitialSelection, novelInputRules, novelKeymap, novelSubtitleVisibilityPlugin, setNovelBlock } from './novelPlugins'
 import type { NovelBlock } from './novelPlugins'
 import { acceptSuggestion, makeGetItems, smartTypeKey, smartTypePlugin } from './smartType'
 import type { Suggestion, SuggestionKind } from './smartType'
 import { typographyPlugin } from './typography'
 import { applyRevisionToSelection, clearRevisions, revisionPlugin } from './revision'
+import { normalizePageSize, pageGeometry } from '@/core/pageSize'
+import {
+  PAGE_CONTENT_HEIGHT_PX,
+  PAGE_MARGIN_PX,
+  paginationPlugin,
+  triggerPaginationRemeasure,
+} from './pagination'
+import type { PaginationReport } from './pagination'
 import { cn } from '@/lib/cn'
 
 const liveGetItems = (kind: SuggestionKind, prefix: string) =>
@@ -58,7 +66,12 @@ const liveGetItems = (kind: SuggestionKind, prefix: string) =>
 
 const currentLang = () => useProject.getState().project?.settings.language ?? useProject.getState().language
 
-function buildPlugins(mode: ProjectMode, schema: Schema, getChecker: () => SpellChecker | null): Plugin[] {
+function buildPlugins(
+  mode: ProjectMode,
+  schema: Schema,
+  getChecker: () => SpellChecker | null,
+  onPaginationReport: (report: PaginationReport | null) => void,
+): Plugin[] {
   const getAutoParen = () => useProject.getState().project?.settings.autoParentheses ?? true
   const getAutoContinued = () => useProject.getState().project?.settings.autoContinued ?? true
   const plugins: Plugin[] = [history(), revisionPlugin(schema, () => useProject.getState().revisionActive)]
@@ -94,10 +107,20 @@ function buildPlugins(mode: ProjectMode, schema: Schema, getChecker: () => Spell
         ['subtitle'],
       ),
     )
+    plugins.push(novelSubtitleVisibilityPlugin())
   }
   plugins.push(typographyPlugin())
   plugins.push(keymap(hardBreakKeymap(schema)))
   plugins.push(keymap(baseKeymap))
+  plugins.push(
+    paginationPlugin({
+      mode,
+      getEnabled: () => useProject.getState().project?.settings.pageView !== false,
+      getShowPageNumbers: () => useProject.getState().project?.settings.pageNumbers !== false,
+      getPageSize: () => normalizePageSize(useProject.getState().project?.settings.pageSize),
+      onReport: onPaginationReport,
+    }),
+  )
   return plugins
 }
 
@@ -127,6 +150,12 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
   const [fontModalOpen, setFontModalOpen] = useState(false)
   const [findMode, setFindMode] = useState<'find' | 'replace' | null>(null)
   const [historyState, setHistoryState] = useState({ undo: false, redo: false })
+  const [pageLayout, setPageLayout] = useState({
+    totalPages: 1,
+    firstPageHeaderHeight: PAGE_MARGIN_PX,
+    lastPageSpacerHeight: PAGE_CONTENT_HEIGHT_PX,
+    lastPageFooterHeight: PAGE_MARGIN_PX,
+  })
   const projectId = useProject((s) => s.project?.id)
   const revisionActive = useProject((s) => s.revisionActive)
   const toggleRevision = useProject((s) => s.toggleRevision)
@@ -141,9 +170,51 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
   const spellcheck = useProject((s) => s.project?.settings.spellcheck) ?? true
   const justify = useProject((s) => s.project?.settings.justify) ?? (mode === 'novel')
   const indent = useProject((s) => s.project?.settings.indent) ?? (mode === 'novel')
+  const pageView = useProject((s) => s.project?.settings.pageView !== false)
+  const pageNumbers = useProject((s) => s.project?.settings.pageNumbers !== false)
+  const pageSize = useProject((s) => normalizePageSize(s.project?.settings.pageSize))
+  const page = pageGeometry(pageSize)
   const elementFonts = useProject((s) => s.project?.settings.elementFonts)
   const updateSettings = useProject((s) => s.updateSettings)
   const t = uiText(appLanguage)
+
+  const handlePaginationReport = useCallback((report: PaginationReport | null) => {
+    if (!report) {
+      useProject.getState().setEditorPagination(null)
+      return
+    }
+    useProject.getState().setEditorPagination({
+      currentPage: report.currentPage,
+      totalPages: report.totalPages,
+    })
+    setPageLayout((prev) => {
+      if (
+        prev.totalPages === report.totalPages &&
+        Math.abs(prev.firstPageHeaderHeight - report.firstPageHeaderHeight) < 0.5 &&
+        Math.abs(prev.lastPageSpacerHeight - report.lastPageSpacerHeight) < 0.5 &&
+        Math.abs(prev.lastPageFooterHeight - report.lastPageFooterHeight) < 0.5
+      ) {
+        return prev
+      }
+      return {
+        totalPages: report.totalPages,
+        firstPageHeaderHeight: report.firstPageHeaderHeight,
+        lastPageSpacerHeight: report.lastPageSpacerHeight,
+        lastPageFooterHeight: report.lastPageFooterHeight,
+      }
+    })
+  }, [])
+
+  const focusDocBoundary = useCallback((edge: 'start' | 'end') => {
+    return (e: React.MouseEvent) => {
+      e.preventDefault()
+      const view = viewRef.current
+      if (!view) return
+      const sel = edge === 'start' ? TextSelection.atStart(view.state.doc) : TextSelection.atEnd(view.state.doc)
+      view.dispatch(view.state.tr.setSelection(sel))
+      view.focus()
+    }
+  }, [])
 
   const elementFontStyles = useMemo(() => {
     const styles: Record<string, string> = {}
@@ -214,7 +285,7 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
     const state = EditorState.create({
       doc,
       selection,
-      plugins: buildPlugins(mode, schema, () => checkerRef.current),
+      plugins: buildPlugins(mode, schema, () => checkerRef.current, handlePaginationReport),
     })
 
     let view: EditorView
@@ -270,7 +341,7 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
       if (doc.eq(view.state.doc)) return
       const state = EditorState.create({
         doc,
-        plugins: buildPlugins(mode, schema, () => checkerRef.current),
+        plugins: buildPlugins(mode, schema, () => checkerRef.current, handlePaginationReport),
       })
       view.updateState(state)
       syncElement(state)
@@ -285,25 +356,65 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
       viewRef.current = null
       setPopup(null)
     }
-  }, [sceneId, mode, projectId])
+  }, [sceneId, mode, projectId, handlePaginationReport])
+
+  useEffect(() => {
+    const view = viewRef.current
+    if (!view) return
+    triggerPaginationRemeasure(view)
+  }, [pageView, pageNumbers, pageSize, elementFonts, justify, indent])
 
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
     view.setProps({ attributes: { spellcheck: 'false', lang: dictionaryLanguage } })
+    if (!spellcheck) {
+      checkerRef.current = null
+      view.dispatch(view.state.tr)
+      return
+    }
+
+    const cached = getCachedChecker(dictionaryLanguage)
+    if (cached) {
+      checkerRef.current = cached
+      view.dispatch(view.state.tr)
+      return
+    }
+
     checkerRef.current = null
     view.dispatch(view.state.tr)
-    if (!spellcheck) return
+
     let cancelled = false
-    loadChecker(dictionaryLanguage)
-      .then((checker) => {
-        if (cancelled) return
-        checkerRef.current = checker
-        viewRef.current?.dispatch(viewRef.current.state.tr)
-      })
-      .catch((err) => console.warn('Spellcheck dictionary load failed', err))
+    let idleId: number | undefined
+
+    const runLoad = () => {
+      if (cancelled) return
+      loadChecker(dictionaryLanguage)
+        .then((checker) => {
+          if (cancelled) return
+          checkerRef.current = checker
+          viewRef.current?.dispatch(viewRef.current.state.tr)
+        })
+        .catch((err) => console.warn('Spellcheck dictionary load failed', err))
+    }
+
+    // Defer initial Hunspell dictionary parsing until after the workspace
+    // reveal animation and first paint settle so opening stays fluid.
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(runLoad, { timeout: 600 })
+      } else {
+        runLoad()
+      }
+    }, 280)
+
     return () => {
       cancelled = true
+      window.clearTimeout(timer)
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId)
+      }
     }
   }, [dictionaryLanguage, spellcheck])
 
@@ -428,7 +539,7 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
               <button
                 className={cn(
                   'flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium transition cursor-pointer',
-                  currentElement === 'heading'
+                  isNovelChapterElement(currentElement)
                     ? 'bg-accent text-accent-ink shadow-xs'
                     : 'text-ink-soft hover:bg-surface hover:text-ink',
                 )}
@@ -627,28 +738,62 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
         </div>
       </div>
 
-      <div className="relative min-h-0 flex-1 overflow-auto py-8" ref={scrollRef} onScroll={handleScroll}>
+      <div className="relative min-h-0 flex-1 overflow-auto px-6 py-8" ref={scrollRef} onScroll={handleScroll}>
         <div
-          style={{ zoom: `${zoom}%` }}
-          className={
-            mode === 'screenplay'
-              ? 'mx-auto w-[8.5in] shrink-0 rounded-[2px] bg-surface px-[1in] py-[1in] shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_12px_36px_-6px_rgba(0,0,0,0.1)] ring-1 ring-border/80 dark:shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_16px_40px_-8px_rgba(0,0,0,0.6)]'
-              : 'mx-auto w-[7.5in] max-w-[calc(100%_-_4rem)] rounded-[2px] bg-surface px-[1in] py-[1in] shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_12px_36px_-6px_rgba(0,0,0,0.1)] ring-1 ring-border/80 dark:shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_16px_40px_-8px_rgba(0,0,0,0.6)]'
-          }
+          style={{ zoom: `${zoom}%`, width: `${page.widthIn}in` }}
+          className={cn(
+            'mx-auto shrink-0 rounded-[2px] bg-surface px-[1in]',
+            mode === 'novel' && 'max-w-[calc(100%_-_3rem)]',
+            pageView
+              ? cn(
+                  'paginated-sheet',
+                  mode === 'screenplay' ? 'paginated-sheet-screenplay' : 'paginated-sheet-novel',
+                )
+              : 'py-[1in] shadow-[0_1px_3px_0_rgba(0,0,0,0.06),0_12px_36px_-6px_rgba(0,0,0,0.1)] ring-1 ring-border/80 dark:shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_16px_40px_-8px_rgba(0,0,0,0.6)]',
+          )}
         >
+          {pageView && (
+            <div
+              className="pm-page-first-header"
+              style={{ height: `${pageLayout.firstPageHeaderHeight}px` }}
+              onMouseDown={focusDocBoundary('start')}
+              aria-hidden="true"
+            />
+          )}
           <div
             ref={ref}
-            style={elementFontStyles as React.CSSProperties}
+            style={{
+              ...elementFontStyles,
+              ...(pageView ? {} : { minHeight: `${page.contentHeightIn}in` }),
+            } as React.CSSProperties}
             className={
               mode === 'screenplay'
-                ? 'script-page min-h-[9in]'
+                ? 'script-page'
                 : cn(
-                    'novel-page min-h-[9in]',
+                    'novel-page',
                     justify && 'text-justify',
                     indent ? 'with-indent' : 'no-indent',
                   )
             }
           />
+          {pageView && (
+            <div
+              className="pm-page-last-footer"
+              onMouseDown={focusDocBoundary('end')}
+              aria-hidden="true"
+            >
+              <div
+                className="pm-page-spacer"
+                style={{ height: `${pageLayout.lastPageSpacerHeight}px` }}
+              />
+              <div
+                className="pm-page-footer pm-page-footer-last"
+                style={{ height: `${pageLayout.lastPageFooterHeight}px` }}
+              >
+                {pageNumbers && <span className="pm-page-number">{pageLayout.totalPages}</span>}
+              </div>
+            </div>
+          )}
         </div>
 
       {popup && (

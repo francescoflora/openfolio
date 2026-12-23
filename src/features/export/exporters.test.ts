@@ -71,6 +71,28 @@ describe('buildDocxDocument', () => {
     expect(footerXml).toContain('PAGE')
   })
 
+  it('uses US Letter by default and A4 page dimensions when configured', async () => {
+    const docx = await import('docx')
+    const jszip = await import('jszip')
+    const JSZip = (jszip as any).default || jszip
+
+    const letterDoc = await buildDocxDocument(baseProject, scenes)
+    const letterZip = await JSZip.loadAsync(await docx.Packer.toBuffer(letterDoc))
+    const letterXml = await letterZip.file('word/document.xml')?.async('text')
+    expect(letterXml).toContain('w:w="12240"')
+    expect(letterXml).toContain('w:h="15840"')
+
+    const a4Project: Project = {
+      ...baseProject,
+      settings: { ...baseProject.settings, pageSize: 'a4' },
+    }
+    const a4Doc = await buildDocxDocument(a4Project, scenes)
+    const a4Zip = await JSZip.loadAsync(await docx.Packer.toBuffer(a4Doc))
+    const a4Xml = await a4Zip.file('word/document.xml')?.async('text')
+    expect(a4Xml).toContain('w:w="11906"')
+    expect(a4Xml).toContain('w:h="16838"')
+  })
+
   it('creates one section with footer when title page is disabled', async () => {
     const docx = await import('docx')
     const jszip = await import('jszip')

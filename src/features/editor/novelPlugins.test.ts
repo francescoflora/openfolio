@@ -3,7 +3,7 @@ import { EditorState, TextSelection } from 'prosemirror-state'
 import type { Transaction } from 'prosemirror-state'
 import type { JSONContent } from '@/core/json'
 import { proseSchema } from '@/core/schema/prose'
-import { ensureNovelSubtitle, novelInitialSelection, novelKeymap, setNovelBlock } from './novelPlugins'
+import { ensureNovelSubtitle, isNovelChapterElement, novelInitialSelection, novelKeymap, novelSubtitleVisibilityPlugin, setNovelBlock } from './novelPlugins'
 
 function stateOf(content: JSONContent[]): EditorState {
   return EditorState.create({ doc: proseSchema.nodeFromJSON({ type: 'doc', content }) })
@@ -172,7 +172,63 @@ describe('novelInitialSelection', () => {
   })
 })
 
+function subtitleHidden(state: EditorState): boolean {
+  const plugin = novelSubtitleVisibilityPlugin()
+  const decorations = plugin.props.decorations as unknown as (s: EditorState) => {
+    find(): { type: { attrs: Record<string, unknown> } }[]
+  }
+  return decorations(state).find().some((d) => String(d.type.attrs.class ?? '').includes('novel-subtitle-hidden'))
+}
+
+const defaultChapter: JSONContent[] = [
+  { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },
+  { type: 'subtitle' },
+  { type: 'paragraph' },
+]
+
+describe('novelSubtitleVisibilityPlugin', () => {
+  it('hides the empty subtitle when the cursor is in the paragraph', () => {
+    const initial = stateOf(defaultChapter)
+    const paraPos = initial.doc.child(0).nodeSize + initial.doc.child(1).nodeSize + 1
+    expect(subtitleHidden(at(initial, paraPos))).toBe(true)
+  })
+
+  it('shows the empty subtitle when the cursor is on the heading or subtitle', () => {
+    const initial = stateOf(defaultChapter)
+    const subPos = initial.doc.child(0).nodeSize + 1
+    expect(subtitleHidden(at(initial, 5))).toBe(false)
+    expect(subtitleHidden(at(initial, subPos))).toBe(false)
+  })
+
+  it('never hides a subtitle that has text', () => {
+    const initial = stateOf([
+      { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },
+      { type: 'subtitle', content: [{ type: 'text', text: 'Sotto' }] },
+      { type: 'paragraph' },
+    ])
+    const paraPos = initial.doc.child(0).nodeSize + initial.doc.child(1).nodeSize + 1
+    expect(subtitleHidden(at(initial, paraPos))).toBe(false)
+  })
+})
+
+describe('isNovelChapterElement', () => {
+  it('treats heading and subtitle as chapter elements', () => {
+    expect(isNovelChapterElement('heading')).toBe(true)
+    expect(isNovelChapterElement('subtitle')).toBe(true)
+    expect(isNovelChapterElement('paragraph')).toBe(false)
+    expect(isNovelChapterElement(null)).toBe(false)
+  })
+})
+
 describe('setNovelBlock', () => {
+  it('moves from the subtitle to the existing heading instead of converting it', () => {
+    const initial = stateOf(defaultChapter)
+    const subPos = initial.doc.child(0).nodeSize + 1
+    const next = runNovelBlock(at(initial, subPos), 'heading')
+    expect(next.doc.content.content.map((n) => n.type.name)).toEqual(['heading', 'subtitle', 'paragraph'])
+    expect(next.selection.$from.parent.type.name).toBe('heading')
+  })
+
   it('moves from the subtitle to the existing paragraph without converting the slot', () => {
     const initial = stateOf([
       { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'CAPITOLO 1' }] },

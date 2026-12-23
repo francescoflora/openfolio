@@ -1,6 +1,8 @@
 import type { BinderNode, Project } from './types'
 import type { JSONContent, SceneDoc } from './json'
 import { textOf } from './stats'
+import { normalizePageSize, pageGeometry } from './pageSize'
+import { NOVEL_LAYOUT } from './layoutSpec'
 
 export type CompileUnit =
   | { kind: 'heading'; level: number; text: string }
@@ -141,9 +143,11 @@ export const SCREENPLAY_INDENT_IN = {
   dialogueRight: 2,
 } as const
 
-const PAGE_CSS = `
+function pageCss(pageSize: unknown): string {
+  const size = normalizePageSize(pageSize) === 'a4' ? 'A4' : 'letter'
+  return `
 @page {
-  size: letter;
+  size: ${size};
   margin: 1in;
   @bottom-center {
     content: counter(page);
@@ -165,6 +169,7 @@ const PAGE_CSS = `
   }
 }
 `
+}
 
 const PRINT_CSS = `
 * { box-sizing: border-box; }
@@ -185,15 +190,15 @@ h1.book-title { font-family: 'Inter', sans-serif; text-align: center; margin: 3i
 .title-page h1 { font-size: 24pt; margin: 0 0 .5in; }
 .title-page .contact { margin-top: 2.5in; font-size: 11pt; white-space: pre-line; }
 .novel section, .novel h1, .novel h2, .novel h3 { break-inside: auto; }
-.novel h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: 0.2em; font-size: 16pt; line-height: 1.2; margin: 2in 0 .2in; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
-.novel h1 + p:not(.novel-subtitle) { margin-top: 1.5in; }
-.novel .novel-subtitle { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; font-style: italic; font-size: 12pt; line-height: 1.4; letter-spacing: 0.04em; text-indent: 0; margin: 0 0 1in; break-after: avoid; overflow-wrap: break-word; word-break: break-word; }
+.novel h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: ${NOVEL_LAYOUT.headingLetterSpacingEm}em; font-size: ${NOVEL_LAYOUT.headingFontPt}pt; line-height: ${NOVEL_LAYOUT.headingLineHeight}; padding-top: ${NOVEL_LAYOUT.headingPaddingTopPt}pt; margin: 0 0 ${NOVEL_LAYOUT.headingMarginBottomPt}pt; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
+.novel h1 + p:not(.novel-subtitle) { margin-top: ${NOVEL_LAYOUT.headingBodyGapPt}pt; }
+.novel .novel-subtitle { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; font-style: italic; font-size: ${NOVEL_LAYOUT.subtitleFontPt}pt; line-height: ${NOVEL_LAYOUT.subtitleLineHeight}; letter-spacing: ${NOVEL_LAYOUT.subtitleLetterSpacingEm}em; text-indent: 0; margin: 0 0 ${NOVEL_LAYOUT.subtitleMarginBottomPt}pt; break-after: avoid; overflow-wrap: break-word; word-break: break-word; }
 .novel h2, .novel h3 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; font-weight: bold; margin: 1.5em 0 .5em; break-after: avoid; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
-.novel p:not(.novel-subtitle) { font-family: 'Courier Prime', 'Courier New', monospace; text-indent: 1.75em; margin: 0; overflow-wrap: break-word; word-break: break-word; }
-.novel.no-indent p:not(.novel-subtitle) { text-indent: 0; margin-bottom: 0.85em; }
-.novel { font-size: 12pt; line-height: 2; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
+.novel p:not(.novel-subtitle) { font-family: 'Courier Prime', 'Courier New', monospace; font-size: ${NOVEL_LAYOUT.bodyFontPt}pt; line-height: ${NOVEL_LAYOUT.bodyLineHeight}; text-indent: ${NOVEL_LAYOUT.bodyIndentEm}em; margin: 0; overflow-wrap: break-word; word-break: break-word; break-inside: avoid; }
+.novel.no-indent p:not(.novel-subtitle) { text-indent: 0; margin-bottom: ${NOVEL_LAYOUT.noIndentMarginBottomEm}em; }
+.novel { font-size: ${NOVEL_LAYOUT.bodyFontPt}pt; line-height: ${NOVEL_LAYOUT.bodyLineHeight}; font-variant-numeric: lining-nums; font-feature-settings: 'lnum' 1; overflow-wrap: break-word; word-break: break-word; }
 .novel.justify p:not(.novel-subtitle) { text-align: justify; }
-.novel blockquote { font-family: 'Courier Prime', 'Courier New', monospace; font-style: italic; margin: 1em 2em; overflow-wrap: break-word; word-break: break-word; }
+.novel blockquote { font-family: 'Courier Prime', 'Courier New', monospace; font-size: ${NOVEL_LAYOUT.blockquoteFontPt}pt; line-height: ${NOVEL_LAYOUT.bodyLineHeight}; font-style: italic; margin: 1em 2em; overflow-wrap: break-word; word-break: break-word; break-inside: avoid; }
 .part-page { page: part-page; break-before: page; break-after: page; text-align: center; padding-top: 3in; overflow-wrap: break-word; word-break: break-word; }
 .part-page h1 { font-family: 'EB Garamond', 'Times New Roman', Cambria, serif; text-align: center; text-transform: uppercase; letter-spacing: 0.2em; font-size: 20pt; }
 `
@@ -252,13 +257,15 @@ export function compileHtml(project: Project, scenes: Record<string, SceneDoc>, 
     .join('\n')
 
   const showPageNumbers = project.settings.pageNumbers !== false
-  const pageCss = showPageNumbers
-    ? PAGE_CSS
-    : PAGE_CSS.replace(/@bottom-center\s*\{[\s\S]*?\}/g, '')
+  const basePageCss = pageCss(project.settings.pageSize)
+  const printPageCss = showPageNumbers
+    ? basePageCss
+    : basePageCss.replace(/@bottom-center\s*\{[\s\S]*?\}/g, '')
+  const page = pageGeometry(project.settings.pageSize)
 
   const style = forPrint
-    ? `<style>${pageCss}${PRINT_CSS}${fontOverrides ? `\n${fontOverrides}` : ''}</style>`
-    : `<style>.script-page,.novel{max-width:8.5in;margin:1in auto;}${PRINT_CSS}${fontOverrides ? `\n${fontOverrides}` : ''}</style>`
+    ? `<style>${printPageCss}${PRINT_CSS}${fontOverrides ? `\n${fontOverrides}` : ''}</style>`
+    : `<style>.script-page,.novel{max-width:${page.widthIn}in;margin:1in auto;}${PRINT_CSS}${fontOverrides ? `\n${fontOverrides}` : ''}</style>`
 
   const fontLinks = `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=EB+Garamond:ital,wght@0,400..800;1,400..800&family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400..700;1,400..700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">`
 
