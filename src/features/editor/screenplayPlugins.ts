@@ -561,9 +561,10 @@ export function screenplayInputRules(schema: Schema) {
   return inputRules({ rules })
 }
 
-/** Adds `is-empty` + placeholder only to the empty top-level block holding the cursor. */
+/** Adds `is-empty` + placeholder to the empty top-level block holding the cursor, plus always-visible types. */
 export function placeholderPlugin(
   placeholders: Partial<Record<string, string>> | (() => Partial<Record<string, string>>),
+  alwaysVisible: readonly string[] = [],
 ): Plugin {
   const key = new PluginKey('placeholder')
   return new Plugin({
@@ -574,7 +575,7 @@ export function placeholderPlugin(
         const decos: Decoration[] = []
         const current = state.selection.$from.index(0)
         state.doc.forEach((node, offset, index) => {
-          if (index !== current) return
+          if (index !== current && !alwaysVisible.includes(node.type.name)) return
           const hasText = node.content.size > 0
           const placeholder = map[node.type.name]
           if (!hasText && placeholder) {

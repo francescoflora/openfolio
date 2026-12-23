@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EditorState, TextSelection } from 'prosemirror-state'
+import { EditorState } from 'prosemirror-state'
 import type { Command, Plugin, Transaction } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import type { Schema } from 'prosemirror-model'
@@ -18,7 +18,6 @@ import {
   AlignJustify,
   CheckCheck,
   Heading1,
-  Heading2,
   Highlighter,
   History,
   Indent,
@@ -46,7 +45,8 @@ import type { SceneDoc } from '@/core/json'
 import { defaultScene, useProject } from '@/store/useProject'
 import { loadLastView, saveLastView } from '@/core/persistence'
 import { enterKeymap, elementPlaceholders, hardBreakKeymap, makeSetType, parentheticalKeymap, parentheticalPlugin, placeholderPlugin, screenplayInputRules, tabKeymap } from './screenplayPlugins'
-import { novelInputRules, novelKeymap } from './novelPlugins'
+import { ensureNovelSubtitle, novelInitialSelection, novelInputRules, novelKeymap, setNovelBlock } from './novelPlugins'
+import type { NovelBlock } from './novelPlugins'
 import { acceptSuggestion, makeGetItems, smartTypeKey, smartTypePlugin } from './smartType'
 import type { Suggestion, SuggestionKind } from './smartType'
 import { typographyPlugin } from './typography'
@@ -82,14 +82,17 @@ function buildPlugins(mode: ProjectMode, schema: Schema, getChecker: () => Spell
     plugins.push(keymap(novelKeymap(schema)))
     plugins.push(novelInputRules(schema))
     plugins.push(
-      placeholderPlugin(() => {
-        const t = uiText(currentLang())
-        return {
-          heading: t.novelHeadingPlaceholder,
-          subtitle: t.novelSubtitlePlaceholder,
-          paragraph: t.novelParagraphPlaceholder,
-        }
-      }),
+      placeholderPlugin(
+        () => {
+          const t = uiText(currentLang())
+          return {
+            heading: t.novelHeadingPlaceholder,
+            subtitle: t.novelSubtitlePlaceholder,
+            paragraph: t.novelParagraphPlaceholder,
+          }
+        },
+        ['subtitle'],
+      ),
     )
   }
   plugins.push(typographyPlugin())
@@ -190,16 +193,10 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
     view.focus()
   }
 
-  const changeNovelBlock = (name: 'heading' | 'subtitle' | 'paragraph') => {
+  const changeNovelBlock = (name: NovelBlock) => {
     const view = viewRef.current
     if (!view) return
-    if (name === 'heading') {
-      const heading = schema.nodes.heading
-      if (heading) setBlockType(heading, { level: 1 })(view.state, view.dispatch)
-    } else {
-      const block = schema.nodes[name]
-      if (block) setBlockType(block)(view.state, view.dispatch)
-    }
+    setNovelBlock(schema, name)(view.state, view.dispatch)
     view.focus()
   }
 
@@ -210,22 +207,9 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
     const initLang = currentLang()
     const docJson = useProject.getState().scenes[sceneId] ?? defaultScene(mode, initLang)
     let syncedDoc = docJson
-    const doc = schema.nodeFromJSON(docJson)
+    const doc = ensureNovelSubtitle(schema.nodeFromJSON(docJson), schema)
 
-    let selection: TextSelection | undefined
-    if (mode === 'novel') {
-      let paragraphPos: number | null = null
-      doc.descendants((node, pos) => {
-        if (node.type.name === 'paragraph' && paragraphPos === null) {
-          paragraphPos = pos + 1
-          return false
-        }
-        return true
-      })
-      if (paragraphPos !== null) {
-        selection = TextSelection.create(doc, paragraphPos)
-      }
-    }
+    const selection = mode === 'novel' ? novelInitialSelection(doc) : undefined
 
     const state = EditorState.create({
       doc,
@@ -282,7 +266,7 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
       const incoming = next.scenes[sceneId]
       if (next.project?.id !== projectId || !incoming || incoming === syncedDoc) return
       syncedDoc = incoming
-      const doc = schema.nodeFromJSON(incoming)
+      const doc = ensureNovelSubtitle(schema.nodeFromJSON(incoming), schema)
       if (doc.eq(view.state.doc)) return
       const state = EditorState.create({
         doc,
@@ -453,19 +437,6 @@ export function Editor({ sceneId, mode }: { sceneId: string; mode: ProjectMode }
               >
                 <Heading1 className="h-3.5 w-3.5" />
                 <span>{t.chapterBtn}</span>
-              </button>
-              <button
-                className={cn(
-                  'flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium transition cursor-pointer',
-                  currentElement === 'subtitle'
-                    ? 'bg-accent text-accent-ink shadow-xs'
-                    : 'text-ink-soft hover:bg-surface hover:text-ink',
-                )}
-                onClick={() => changeNovelBlock('subtitle')}
-                title={t.subtitleBtnTitle}
-              >
-                <Heading2 className="h-3.5 w-3.5" />
-                <span>{t.subtitleBtn}</span>
               </button>
               <button
                 className={cn(

@@ -205,8 +205,8 @@ describe('tabKeymap', () => {
 })
 
 describe('placeholderPlugin', () => {
-  const ranges = (state: EditorState): [number, number][] => {
-    const plugin = placeholderPlugin({ action: 'Azione' })
+  const ranges = (state: EditorState, alwaysVisible: string[] = []): [number, number][] => {
+    const plugin = placeholderPlugin({ action: 'Azione' }, alwaysVisible)
     const decos = plugin.props.decorations as unknown as (s: EditorState) => {
       find(): { from: number; to: number }[]
     }
@@ -221,6 +221,11 @@ describe('placeholderPlugin', () => {
   it('labels nothing when the current block has text', () => {
     const state = at(stateOf(blocks(['action', 'test'], ['action', ''])), 2)
     expect(ranges(state)).toEqual([])
+  })
+
+  it('labels empty always-visible types even when the cursor is elsewhere', () => {
+    const state = at(stateOf(blocks(['action', ''], ['action', ''])), 3)
+    expect(ranges(state, ['action'])).toEqual([[0, 2], [2, 4]])
   })
 })
 

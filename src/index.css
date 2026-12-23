@@ -225,6 +225,11 @@ select:disabled {
   font-feature-settings: 'lnum' 1;
 }
 
+.novel-page .novel-subtitle.is-empty {
+  min-height: 1.4em;
+  cursor: text;
+}
+
 .novel-page .novel-subtitle.is-empty::before {
   float: none;
   display: block;
